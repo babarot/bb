@@ -121,6 +121,19 @@ func TestCursorOnEntering(t *testing.T) {
 	if got := cursorName(m, 0); got != "a" {
 		t.Errorf("down while reading, then the listing: on %q", got)
 	}
+	// Nor up, the top or a page up: enter typed after them still does
+	// nothing while the directory is read.
+	for _, k := range []string{"k", "g", "ctrl+u"} {
+		m, f := start(t, keymap.Default(), 100, 7)
+		result(m, f, leftView, fixture()...)
+		result(m, f, rightView, fixture()...)
+		press(m, "j", "enter")
+		opened := len(f.opened[leftView])
+		press(m, k, "enter")
+		if p := m.panes[0]; p.cursor != 0 || p.touched || len(f.opened[leftView]) != opened {
+			t.Errorf("%s then enter while reading: row %d, touched %v, opened %v", k, p.cursor, p.touched, f.opened[leftView][opened:])
+		}
+	}
 
 	press(m, "backspace")
 	result(m, f, leftView, fixture()...)

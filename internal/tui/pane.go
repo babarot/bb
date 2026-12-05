@@ -122,6 +122,20 @@ func (p *pane) at(l int) int   { return l + p.low() }
 // lines is how many lines the list takes: the rows and the parent row.
 func (p *pane) lines() int { return len(p.rows()) - p.low() }
 
+// clickParent puts the cursor on the parent row, as a click on it does:
+// the one way to choose a row while the directory is read.
+func (p *pane) clickParent() {
+	if !p.hasParent() {
+		return
+	}
+	if p.loaded {
+		p.moveTo(-1)
+		return
+	}
+	p.touched = true
+	p.cursor, p.cursorName = -1, ""
+}
+
 // current is the row under the cursor; none on the parent row.
 func (p *pane) current() (row, bool) {
 	rs := p.rows()
@@ -133,14 +147,10 @@ func (p *pane) current() (row, bool) {
 
 // moveTo puts the cursor on row i of rows (-1 the parent row), as the
 // user asked. Leaving the gone row takes it away. While the directory is
-// read, only the parent row can be chosen: a key typed ahead, such as
-// down then enter, then acts on what comes as it would once it came.
+// read it does nothing: a key typed ahead, such as down then enter, then
+// acts on what comes as it would once it came.
 func (p *pane) moveTo(i int) {
 	if !p.loaded {
-		if i == -1 && p.hasParent() {
-			p.touched = true
-			p.cursor, p.cursorName = -1, ""
-		}
 		return
 	}
 	p.touched = true

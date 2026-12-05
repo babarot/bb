@@ -138,7 +138,11 @@ func (m *Model) paneClick(i, x, y int) tea.Cmd {
 	now := m.now()
 	double := m.last.occupied && m.last.pane == i && m.last.row == at && now.Sub(m.last.at) <= doubleClick
 	m.last = lastClick{at: now, pane: i, row: at, occupied: !double}
-	p.moveTo(p.at(at))
+	if i := p.at(at); i == -1 {
+		p.clickParent()
+	} else {
+		p.moveTo(i)
+	}
 	if p.line(p.cursor) != at {
 		// A row not taken, such as one drawn while the directory is read.
 		return nil
