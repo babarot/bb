@@ -37,8 +37,13 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	mo := msg.Mouse()
 	switch msg.(type) {
 	case tea.MouseClickMsg:
-		if mo.Button == tea.MouseLeft {
+		switch mo.Button {
+		case tea.MouseLeft:
 			return m.click(mo.X, mo.Y)
+		case tea.MouseMiddle:
+			if id, _, _ := m.hit(mo.X, mo.Y); id == layerHeader {
+				m.headerMiddleClick(mo.X)
+			}
 		}
 	case tea.MouseMotionMsg:
 		if m.drag != nil {
@@ -103,6 +108,10 @@ func (m *Model) click(x, y int) tea.Cmd {
 		if lx == w-2 && ly >= 1 {
 			m.scrollbarClick(s(), ly-1, y)
 		}
+		return nil
+	}
+	if id == layerHeader {
+		m.headerClick(x)
 		return nil
 	}
 	for i, pid := range layerPanes {

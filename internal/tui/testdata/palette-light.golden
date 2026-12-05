@@ -1,5 +1,5 @@
 -- screen --
- bb  //  ~/src/bb    ~/src/bb                                                                       
+ bb   1 bb  [+]                                    1 bb  [+]                                        
 ╭ ~/src/bb ──────────────────────────────── apfs ╮╭ ~/src/bb ──────────────────────────────── apfs ╮
 │   NAME                    SIZE MODIFIED        ││   NAME                    SIZE MODIFIED        │
 │   ..                                           ││   ..                                           │
@@ -11,16 +11,16 @@
 │   README.md           │ rename                                        r  │  4.0K 26-12-04 08:30  │
 │   red^[[31m.txt       │ make a directory                              K  │    5B 26-12-04 08:30  │
 │   release.tar.gz      │ retry                                         R  │ 29.6M 26-12-04 08:30  │
-│   がぎ.txt            │ preview                                       v  │   12B 26-12-04 08:30  │
+│   がぎ.txt            │ previous tab                                  [  │   12B 26-12-04 08:30  │
+│                       │ preview                                       v  │                       │
 │                       │ extract                                       U  │                       │
 │                       │ $EDITOR                                       e  │                       │
-│                       │ search                                        /  │                       │
-╰───────────────────────│ next match                                    n  │────────────────── 1/9 ╯
-╭ log ──────────────────│ drives                                        L  │───────────────────────╮
+╰───────────────────────│ search                                        /  │────────────────── 1/9 ╯
+╭ log ──────────────────│ next match                                    n  │───────────────────────╮
+│                       │ drives                                        L  │                       │
 │                       │                                                  │                       │
 │                       │ enter run · esc clear                            │                       │
 │                       ╰──────────────────────────────────────────────────╯                       │
-│                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
                                                                        apfs · trash: unset · ? keys 
 -- styles --
@@ -101,16 +101,21 @@ L18 72-75 fg=#7c7f93 bg=#eff1f5
 L18 75-76 fg=#1e66f5 bg=#eff1f5
 L18 76-100 fg=#bcc0cc bg=#eff1f5
 L19 0-24 fg=#bcc0cc bg=#eff1f5
-L19 24-99 fg=#1e66f5 bg=#eff1f5
+L19 24-26 fg=#1e66f5 bg=#eff1f5
+L19 26-72 fg=#4c4f69 bg=#eff1f5
+L19 72-75 fg=#7c7f93 bg=#eff1f5
+L19 75-99 fg=#1e66f5 bg=#eff1f5
 L19 99-100 fg=#bcc0cc bg=#eff1f5
 L20 0-24 fg=#bcc0cc bg=#eff1f5
-L20 24-26 fg=#1e66f5 bg=#eff1f5
-L20 26-75 fg=#7c7f93 bg=#eff1f5
-L20 75-99 fg=#1e66f5 bg=#eff1f5
+L20 24-99 fg=#1e66f5 bg=#eff1f5
 L20 99-100 fg=#bcc0cc bg=#eff1f5
 L21 0-24 fg=#bcc0cc bg=#eff1f5
-L21 24-99 fg=#1e66f5 bg=#eff1f5
+L21 24-26 fg=#1e66f5 bg=#eff1f5
+L21 26-75 fg=#7c7f93 bg=#eff1f5
+L21 75-99 fg=#1e66f5 bg=#eff1f5
 L21 99-100 fg=#bcc0cc bg=#eff1f5
-L22 0-100 fg=#bcc0cc bg=#eff1f5
+L22 0-24 fg=#bcc0cc bg=#eff1f5
+L22 24-99 fg=#1e66f5 bg=#eff1f5
+L22 99-100 fg=#bcc0cc bg=#eff1f5
 L23 0-100 fg=#bcc0cc bg=#eff1f5
 L24 0-100 fg=#bcc0cc bg=#eff1f5

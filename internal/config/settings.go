@@ -51,6 +51,9 @@ type kind interface {
 type (
 	// enumKind is one of Values.
 	enumKind struct{ Values []string }
+	// boolKind is true or false. The file's decoder refuses any other
+	// value, with where it is.
+	boolKind struct{}
 	// offPathKind is a path to a file, or "off".
 	offPathKind struct{}
 	// commandKind is a command and its arguments, as a list of strings, in
@@ -60,6 +63,9 @@ type (
 )
 
 func (k enumKind) check(key string, v any) Problems { return oneOf(key, as[string](v), k.Values) }
+func (boolKind) check(_ string, v any) Problems     { _ = as[bool](v); return nil }
+func (boolKind) toml(v any) string                  { return fmt.Sprintf("%t", v) }
+func (boolKind) words() string                      { return "`true` or `false`" }
 func (enumKind) toml(v any) string                  { return fmt.Sprintf("%q", v) }
 func (k enumKind) words() string                    { return "one of " + codeList(k.Values) }
 
@@ -111,6 +117,7 @@ var logLevels = []string{"debug", "info", "warn", "error"}
 
 var tables = []table{
 	{"preview", "The preview of the file under the cursor."},
+	{"tabs", "The tabs of each pane, above it: up to nine, each a directory of its own with its own cursor and marks."},
 	{"trash", "Sending files to the trash. bb runs a command for it, since the trash works differently on each system and for each person: gomi, trash-cli's trash-put, macOS's trash."},
 	{"search", "Searching the names in a pane as they are typed."},
 	{"theme", "The colors. bb uses the theme's colors alone, not LS_COLORS, so a file looks the same on every terminal."},
@@ -120,6 +127,10 @@ var tables = []table{
 var settings = []setting{
 	{Key: "preview.position", Kind: enumKind{[]string{"other", "split"}}, Value: func(f File) any { return f.Preview.Position },
 		Doc: `Where the preview is shown: "other" in place of the other pane, "split" below both panes.`},
+	{Key: "tabs.show_numbers", Kind: boolKind{}, Value: func(f File) any { return f.Tabs.ShowNumbers },
+		Doc: `Put each tab's number before its name: the keys of tab_1 to tab_9 (1 to 9) show the tab of that number.`},
+	{Key: "tabs.new_dir", Kind: enumKind{[]string{"current", "home", "start"}}, Value: func(f File) any { return f.Tabs.NewDir },
+		Doc: `The directory a new tab opens: "current" that of the tab shown, "home" the home directory, "start" the one bb started in.`},
 	{Key: "trash.command", Kind: commandKind{}, Value: func(f File) any { return f.Trash.Command }, Example: `["gomi", "{paths}"]`,
 		Doc: `The command that sends files to the trash, and its arguments. {paths} becomes the paths, one argument each. It is run without a shell. With none set, the trash key does nothing but say so: deleting instead could not be undone.`},
 	{Key: "search.migemo_dict", Kind: offPathKind{}, Value: func(f File) any { return f.Search.MigemoDict },

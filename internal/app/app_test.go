@@ -166,6 +166,7 @@ func TestStartDir(t *testing.T) {
 func TestSetupActionKeys(t *testing.T) {
 	for _, tt := range []struct{ src, want string }{
 		{"[[actions]]\nkey = \"c\"\nname = \"a\"\nrun = [\"ls\"]\n", `:2:7: actions.key: "c" is also copy's key; set keys.copy to another key, or [] to free it`},
+		{"[[actions]]\nkey = \"1\"\nname = \"a\"\nrun = [\"ls\"]\n", `:2:7: actions.key: "1" is also tab_1's key; set keys.tab_1 to another key, or [] to free it`},
 		{"[[actions]]\nkey = \"z\"\nname = \"a\"\nrun = [\"ls\"]\n[[actions]]\nkey = \"z\"\nname = \"b\"\nrun = [\"ls\"]\n", `:6:7: actions.key: "z" is also the key of "a"`},
 		{"[[actions]]\nkey = \"Ctrl+z\"\nname = \"a\"\nrun = [\"ls\"]\n", `:2:7: actions.key:`},
 		{"[keys]\ncopy = \"C\"\n[[actions]]\nkey = \"c\"\nname = \"a\"\nrun = [\"ls\"]\n", ""},

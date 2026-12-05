@@ -104,6 +104,16 @@ func TestMistakes(t *testing.T) {
   |            ^~~~~~~`,
 		},
 		{
+			name: "a tab setting that is not true or false",
+			src:  "[tabs]\nshow_numbers = \"yes\"\n",
+			want: `config.toml:2:16: tabs.show_numbers must be true or false, got string`,
+		},
+		{
+			name: "a new tab's directory not among the choices",
+			src:  "[tabs]\nnew_dir = \"cur\"\n",
+			want: `config.toml:2:11: tabs.new_dir is one of "current", "home", "start", not "cur"`,
+		},
+		{
 			name: "a value of the wrong type",
 			src:  "[trash]\ncommand = \"gomi\"\n",
 			want: `config.toml:2:11: trash.command must be a list, got string`,

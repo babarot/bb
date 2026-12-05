@@ -56,5 +56,8 @@ func run() error {
 		Records:  recs,
 		Location: time.UTC,
 		Now:      now,
+		// As the config file has them by default.
+		TabNumbers: true,
+		NewTabDir:  tui.NewTabCurrent,
 	})
 }

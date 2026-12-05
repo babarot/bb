@@ -141,6 +141,8 @@ func start(dir, cfgPath string, debug bool, stderr io.Writer) int {
 		ThemeDark: cfg.Theme.Dark, ThemeLight: cfg.Theme.Light,
 		Dir: dir, Home: home, Trash: cfg.Trash.Command, Records: recs, Run: run,
 		PreviewSplit: cfg.Preview.Position == "split",
+		TabNumbers:   cfg.Tabs.ShowNumbers,
+		NewTabDir:    cfg.Tabs.NewDir,
 		Migemo:       migemoLoader(cfg.Search.MigemoDict, home),
 		Actions:      tuiActions(cfg.Actions),
 		Editor:       editor(os.Getenv("EDITOR")),

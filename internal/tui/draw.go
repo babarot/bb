@@ -149,26 +149,6 @@ func (m *Model) dimmed(lines []string) []string {
 	return out
 }
 
-// header is the first line: bb's name, then the path of each pane, the
-// active one marked.
-func (m *Model) header() string {
-	var l line
-	l.add(m.st.name, " bb ")
-	l.add(m.st.dim, " // ")
-	room := max((m.width-l.w-4)/2-2, 4)
-	for i, pn := range m.panes {
-		p := pn.tab()
-		chip := " " + fitLeft(m.shownPath(p.path), room) + " "
-		if i == m.active {
-			l.add(m.st.chipOn, chip)
-		} else {
-			l.add(m.st.chipOff, chip)
-		}
-		l.add(m.st.base, "  ")
-	}
-	return l.fill(m.st.base, m.width)
-}
-
 // shownPath is a path as the screen shows it: home as ~, and every part
 // as name.Display shows a name.
 func (m *Model) shownPath(path string) string {
@@ -773,6 +753,7 @@ func tilde(path, home string) string {
 type styles struct {
 	base, text, dim, label, head   lipgloss.Style
 	name, chipOn, chipOff          lipgloss.Style
+	chipShown                      lipgloss.Style
 	border, focus, pathOn, pathOff lipgloss.Style
 	cursor, pick, pickSel, mark    lipgloss.Style
 	fresh                          lipgloss.Style
@@ -806,6 +787,7 @@ func newStyles(p theme.Palette) styles {
 		name:        fg(p.Blue).Background(c(p.Surface0)).Bold(true),
 		chipOn:      fg(p.Text).Background(c(p.Surface1)).Bold(true),
 		chipOff:     fg(p.Subtext0),
+		chipShown:   fg(p.Text).Background(c(p.Surface0)),
 		border:      fg(p.Surface1),
 		focus:       fg(p.Blue),
 		pathOn:      fg(p.Subtext1).Bold(true),

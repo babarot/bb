@@ -51,12 +51,22 @@ func takesFiles(argv []string) bool {
 	})
 }
 
+// takesOther reports whether argv has the placeholder of the other pane's
+// directory.
+func takesOther(argv []string) bool {
+	return slices.ContainsFunc(argv, func(a string) bool { return strings.Contains(a, "{other}") })
+}
+
 // runAction runs a on the targets of the active pane, once the user says
 // yes when it asks first.
 func (m *Model) runAction(a Action) tea.Cmd {
 	p := m.panes[m.active].tab()
 	if inArchive(p.path) {
 		m.line.Refuse(m.now(), a.Name+": "+notOnDisk)
+		return nil
+	}
+	other := m.panes[1-m.active].tab()
+	if takesFiles(a.Run) && m.stillReading(p) || takesOther(a.Run) && m.stillReading(other) {
 		return nil
 	}
 	var paths, shown []string
@@ -68,7 +78,7 @@ func (m *Model) runAction(a Action) tea.Cmd {
 			return nil
 		}
 	}
-	args, err := command.Expand(a.Run, command.Vars{Paths: paths, Dir: p.path, Other: m.panes[1-m.active].tab().path})
+	args, err := command.Expand(a.Run, command.Vars{Paths: paths, Dir: p.path, Other: other.path})
 	if err != nil {
 		m.line.Refuse(m.now(), a.Name+": "+err.Error())
 		return nil
@@ -279,7 +289,7 @@ func inArchive(path string) bool {
 func (m *Model) extract(p *tab) {
 	r, ok := p.current()
 	switch {
-	case !p.loaded || p.err != nil || !ok:
+	case !p.loaded || p.err != nil || !ok || m.stillReading(p):
 		return
 	case r.gone:
 		m.line.Refuse(m.now(), r.disp+" is gone")

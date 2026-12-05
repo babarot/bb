@@ -28,7 +28,15 @@ func (h *helpPopup) spec(m *Model) popupSpec {
 		{keymap.ScopeJobs, "in the jobs"},
 	} {
 		body = append(body, s.title)
+		numbered := numberKeys(m.km)
 		for _, a := range m.km.Actions(s.scope) {
+			if _, ok := tabNumber(a); ok && numbered {
+				// The nine keys of the tabs in a row are one line.
+				if a == "tab_1" {
+					body = append(body, fmt.Sprintf("  %-14s %s", "1…9", "tab of that number"))
+				}
+				continue
+			}
 			keys := strings.Join(m.km.Keys(a), " ")
 			if keys == "" {
 				keys = "(none)"
@@ -77,7 +85,9 @@ func (m *Model) paletteCommands() []paletteItem {
 	var cs []paletteItem
 	for _, s := range []keymap.Scope{keymap.ScopePane, keymap.ScopeGlobal} {
 		for _, a := range m.km.Actions(s) {
-			if a != "palette" {
+			// A tab is shown by its number with a key; nine lines of the
+			// palette would not be used.
+			if _, numbered := tabNumber(a); a != "palette" && !numbered {
 				cs = append(cs, paletteItem{help: m.km.Help(a), words: m.km.Help(a) + " " + string(a),
 					keys: strings.Join(m.km.Keys(a), " "), run: func() tea.Cmd { return m.do(a) }})
 			}
@@ -223,7 +233,7 @@ func renameError(err error) string {
 func (m *Model) rename(p *tab) {
 	r, ok := p.current()
 	switch {
-	case !p.loaded || p.err != nil || !ok:
+	case !p.loaded || p.err != nil || !ok || m.stillReading(p):
 		return
 	case r.gone:
 		m.line.Refuse(m.now(), r.disp+" is gone")
@@ -257,4 +267,25 @@ func (m *Model) renaming(r *renamePopup, on bool) {
 			delete(p.renaming, r.inode)
 		}
 	}
+}
+
+// tabNumber is the number of the tab an action shows: 1 for tab_1.
+func tabNumber(a keymap.Action) (int, bool) {
+	s, ok := strings.CutPrefix(string(a), "tab_")
+	if !ok || len(s) != 1 || s[0] < '1' || s[0] > '9' {
+		return 0, false
+	}
+	return int(s[0] - '0'), true
+}
+
+// numberKeys says each tab_N has the key N alone, as by default, so that
+// the ? list can write them as one line.
+func numberKeys(km keymap.Map) bool {
+	for n := 1; n <= 9; n++ {
+		ks := km.Keys(keymap.Action(fmt.Sprintf("tab_%d", n)))
+		if len(ks) != 1 || ks[0] != fmt.Sprint(n) {
+			return false
+		}
+	}
+	return true
 }

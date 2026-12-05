@@ -28,6 +28,7 @@ import (
 // leaves it out.
 type File struct {
 	Preview Preview `toml:"preview"`
+	Tabs    Tabs    `toml:"tabs"`
 	Trash   Trash   `toml:"trash"`
 	Search  Search  `toml:"search"`
 	Theme   Theme   `toml:"theme"`
@@ -43,6 +44,14 @@ type Preview struct {
 	// Position is "other" (in place of the other pane) or "split" (below
 	// both panes).
 	Position string `toml:"position"`
+}
+
+type Tabs struct {
+	// ShowNumbers puts each tab's number before its name.
+	ShowNumbers bool `toml:"show_numbers"`
+	// NewDir is the directory a new tab opens: "current" (the tab shown),
+	// "home" or "start" (where bb started).
+	NewDir string `toml:"new_dir"`
 }
 
 type Trash struct {
@@ -92,6 +101,7 @@ type KeyList struct {
 // the keymap to read.
 type doc struct {
 	Preview Preview        `toml:"preview"`
+	Tabs    Tabs           `toml:"tabs"`
 	Trash   Trash          `toml:"trash"`
 	Search  Search         `toml:"search"`
 	Theme   Theme          `toml:"theme"`
@@ -104,6 +114,7 @@ type doc struct {
 func Default() File {
 	return File{
 		Preview: Preview{Position: "other"},
+		Tabs:    Tabs{ShowNumbers: true, NewDir: "current"},
 		Search:  Search{MigemoDict: Off},
 		Theme:   Theme{Dark: theme.DefaultDark, Light: theme.DefaultLight},
 		Log:     Log{Level: "info"},
@@ -172,11 +183,11 @@ func Load(path string) (File, error) {
 // the file in the mistakes reported.
 func Parse(path string, src []byte) (File, error) {
 	cfg := Default()
-	d := doc{Preview: cfg.Preview, Trash: cfg.Trash, Search: cfg.Search, Theme: cfg.Theme, Log: cfg.Log}
+	d := doc{Preview: cfg.Preview, Tabs: cfg.Tabs, Trash: cfg.Trash, Search: cfg.Search, Theme: cfg.Theme, Log: cfg.Log}
 	if err := toml.NewDecoder(bytes.NewReader(src)).DisallowUnknownFields().Decode(&d); err != nil {
 		return File{}, Report(path, decodeProblems(err))
 	}
-	cfg.Preview, cfg.Trash, cfg.Search, cfg.Theme, cfg.Log = d.Preview, d.Trash, d.Search, d.Theme, d.Log
+	cfg.Preview, cfg.Tabs, cfg.Trash, cfg.Search, cfg.Theme, cfg.Log = d.Preview, d.Tabs, d.Trash, d.Search, d.Theme, d.Log
 	cfg.Actions = d.Actions
 	cfg.Keys = keysFrom(d.Keys)
 	if ps := append(checkSettings(cfg), checkActions(cfg.Actions)...); len(ps) > 0 {

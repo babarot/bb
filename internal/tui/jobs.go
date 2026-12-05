@@ -30,7 +30,7 @@ import (
 // targets are the paths and shown names an operation in p acts on: the
 // marked files, or the one under the cursor.
 func (m *Model) targets(p *tab) (paths, shown []string) {
-	if !p.loaded || p.err != nil {
+	if !p.loaded || p.err != nil || m.stillReading(p) {
 		return nil, nil
 	}
 	rows := p.marked()
@@ -65,6 +65,10 @@ func (m *Model) transfer(p *tab, kind engine.JobKind) {
 	other := m.panes[1-m.active].tab()
 	if !other.loaded || other.err != nil {
 		m.line.Refuse(m.now(), kind.String()+": the other pane shows no directory")
+		return
+	}
+	if other.reshown {
+		m.line.Refuse(m.now(), kind.String()+": still reading "+m.shownPath(other.path))
 		return
 	}
 	if inArchive(other.path) {

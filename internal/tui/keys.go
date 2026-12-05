@@ -124,7 +124,9 @@ func (m *Model) do(a keymap.Action) tea.Cmd {
 	case "extract":
 		m.extract(p)
 	default:
-		m.line.Refuse(m.now(), m.km.Help(a)+": not yet")
+		if !m.tabAction(string(a)) {
+			m.line.Refuse(m.now(), m.km.Help(a)+": not yet")
+		}
 	}
 	return nil
 }

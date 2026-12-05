@@ -163,7 +163,8 @@ func start(t *testing.T, km keymap.Map, w, h int, opts ...startOpt) (*Model, *fa
 	set := Settings{
 		ThemeDark: theme.DefaultDark, ThemeLight: theme.DefaultLight,
 		Dir: "/home/me/src/bb", Home: "/home/me", Location: time.UTC,
-		Now: func() time.Time { return clock },
+		Now:        func() time.Time { return clock },
+		TabNumbers: true, NewTabDir: NewTabCurrent,
 	}
 	for _, o := range opts {
 		o(&set)

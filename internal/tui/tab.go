@@ -83,6 +83,10 @@ type tab struct {
 	// failed read, whose empty list is no listing.
 	fresh  map[string]time.Time
 	listed bool
+	// reshown is true from when the tab is shown again until a whole
+	// listing or an error comes: until then it shows the rows it had when
+	// hidden, which no operation acts on or into.
+	reshown bool
 }
 
 // freshFor is how long a row that came or changed stands out.
@@ -215,7 +219,32 @@ func (p *tab) open(eng Engine, dir, back, from string) {
 	p.marks = map[string]bool{}
 	p.renaming = map[uint64]bool{}
 	p.fresh, p.listed = map[string]time.Time{}, false
+	p.reshown = false
 	p.back, p.from = back, from
+}
+
+// show reads the tab again as it is shown, keeping what it had: the rows
+// until the listing comes, the cursor, the marks. A tab never read is
+// opened again.
+func (p *tab) show(eng Engine) {
+	if !p.loaded {
+		p.open(eng, p.path, p.back, p.from)
+		return
+	}
+	p.gen = eng.Open(p.view, p.path)
+	p.reshown = true
+	// The cursor goes with its name, not its row, when the listing comes:
+	// what came while the tab was hidden is not to move it to another file.
+	if p.cursorName != "" {
+		p.touched = true
+	}
+}
+
+// hide is done as the tab stops being shown. It forgets the files being
+// renamed: a hidden tab gets no listing to see them by, and an inode kept
+// long may be another file's by the time it is shown.
+func (p *tab) hide() {
+	clear(p.renaming)
 }
 
 // apply takes a result of the engine for this tab. It reports false when
@@ -225,6 +254,12 @@ func (p *tab) apply(ev engine.Event, now time.Time) (ok bool, failed error) {
 	if ev.Gen != p.gen {
 		return false, nil
 	}
+	if p.reshown && ev.Err == nil && ev.Listing.Partial {
+		// The names alone, sent first: the rows shown are worth more
+		// until the whole listing comes.
+		return true, nil
+	}
+	p.reshown = false
 	first := !p.loaded
 	p.loaded = true
 	p.vol = ev.Listing.Volume

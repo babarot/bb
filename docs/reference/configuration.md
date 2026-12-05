@@ -16,6 +16,22 @@ one of `other`, `split` · Default: `"other"`
 
 Where the preview is shown: "other" in place of the other pane, "split" below both panes.
 
+## [tabs]
+
+The tabs of each pane, above it: up to nine, each a directory of its own with its own cursor and marks.
+
+### tabs.show_numbers
+
+`true` or `false` · Default: `true`
+
+Put each tab's number before its name: the keys of tab_1 to tab_9 (1 to 9) show the tab of that number.
+
+### tabs.new_dir
+
+one of `current`, `home`, `start` · Default: `"current"`
+
+The directory a new tab opens: "current" that of the tab shown, "home" the home directory, "start" the one bb started in.
+
 ## [trash]
 
 Sending files to the trash. bb runs a command for it, since the trash works differently on each system and for each person: gomi, trash-cli's trash-put, macOS's trash.
@@ -131,6 +147,19 @@ The keys of each action, by the action's name: a key, a list of keys, or [] to l
 | `retry` | `R` | retry |
 | `search` | `/` | search |
 | `search_next` | `n` | next match |
+| `new_tab` | `t` | new tab |
+| `close_tab` | `x` | close tab |
+| `next_tab` | `]` | next tab |
+| `prev_tab` | `[` | previous tab |
+| `tab_1` | `1` | tab 1 |
+| `tab_2` | `2` | tab 2 |
+| `tab_3` | `3` | tab 3 |
+| `tab_4` | `4` | tab 4 |
+| `tab_5` | `5` | tab 5 |
+| `tab_6` | `6` | tab 6 |
+| `tab_7` | `7` | tab 7 |
+| `tab_8` | `8` | tab 8 |
+| `tab_9` | `9` | tab 9 |
 
 ### In a popup that lists things
 

@@ -26,11 +26,11 @@ func TestTheParentRowIsNoTarget(t *testing.T) {
 	}
 	out := filepath.Join(t.TempDir(), "out")
 	actions := []Action{
-		{Key: "1", Name: "one", Run: args(out, "{path}")},
-		{Key: "2", Name: "all", Run: args(out, "{paths}")},
-		{Key: "3", Name: "name", Run: args(out, "{name}")},
+		{Key: "a", Name: "one", Run: args(out, "{path}")},
+		{Key: "b", Name: "all", Run: args(out, "{paths}")},
+		{Key: "z", Name: "name", Run: args(out, "{name}")},
 	}
-	keys := []string{"1", "2", "3"}
+	keys := []string{"a", "b", "z"}
 	for _, a := range keymap.Default().Actions(keymap.ScopePane) {
 		if ks := keymap.Default().Keys(a); len(ks) > 0 {
 			keys = append(keys, ks[0])

@@ -98,6 +98,21 @@ var Defaults = []Def{
 	{"retry", ScopePane, []string{"R"}, "retry"},
 	{"search", ScopePane, []string{"/"}, "search"},
 	{"search_next", ScopePane, []string{"n"}, "next match"},
+	// The tabs of the active pane: up to nine, a new one right of the one
+	// shown. The last tab of a pane is not closed.
+	{"new_tab", ScopePane, []string{"t"}, "new tab"},
+	{"close_tab", ScopePane, []string{"x"}, "close tab"},
+	{"next_tab", ScopePane, []string{"]"}, "next tab"},
+	{"prev_tab", ScopePane, []string{"["}, "previous tab"},
+	{"tab_1", ScopePane, []string{"1"}, "tab 1"},
+	{"tab_2", ScopePane, []string{"2"}, "tab 2"},
+	{"tab_3", ScopePane, []string{"3"}, "tab 3"},
+	{"tab_4", ScopePane, []string{"4"}, "tab 4"},
+	{"tab_5", ScopePane, []string{"5"}, "tab 5"},
+	{"tab_6", ScopePane, []string{"6"}, "tab 6"},
+	{"tab_7", ScopePane, []string{"7"}, "tab 7"},
+	{"tab_8", ScopePane, []string{"8"}, "tab 8"},
+	{"tab_9", ScopePane, []string{"9"}, "tab 9"},
 
 	{"choose", ScopePopup, []string{"enter"}, "choose"},
 

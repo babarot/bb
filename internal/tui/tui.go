@@ -74,6 +74,11 @@ type Settings struct {
 	// PreviewSplit puts the preview below both panes ([preview] position
 	// "split"), instead of in place of the other pane.
 	PreviewSplit bool
+	// TabNumbers puts each tab's number before its name ([tabs]
+	// show_numbers). NewTabDir is the directory a new tab opens: one of
+	// NewTabCurrent, NewTabHome, NewTabStart.
+	TabNumbers bool
+	NewTabDir  string
 	// Layout is where the screen was split when bb last ran.
 	Layout Layout
 	// SaveLayout keeps the layout for the next run; nil keeps nothing.

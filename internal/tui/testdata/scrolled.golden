@@ -1,5 +1,5 @@
 -- screen --
- bb  //  ~/src/bb    ~/src/bb                                                   
+ bb   1 bb  [+]                          1 bb  [+]                              
 ╭ ~/src/bb ────────────────────── apfs ╮╭ ~/src/bb ────────────────────────────╮
 │   NAME                         SIZE  ││   NAME                         SIZE  │
 │   file-110.txt                 9.8K ↑││▏  ..                                 │
@@ -17,9 +17,11 @@
                                                    apfs · trash: unset · ? keys 
 -- styles --
 L1 0-4 fg=#96bfff bg=#3b3b52 bold
-L1 4-8 fg=#706f87 bg=#1e1e2e
-L1 8-18 fg=#e0e4f0 bg=#525270 bold
-L1 18-80 fg=#b0b8d1 bg=#1e1e2e
+L1 4-5 bg=#1e1e2e
+L1 5-11 fg=#e0e4f0 bg=#525270 bold
+L1 11-40 fg=#8888a4 bg=#1e1e2e
+L1 40-46 fg=#e0e4f0 bg=#3b3b52
+L1 46-80 fg=#8888a4 bg=#1e1e2e
 L2 0-2 fg=#96bfff bg=#1e1e2e
 L2 2-11 fg=#d0d6e8 bg=#1e1e2e bold
 L2 11-34 fg=#96bfff bg=#1e1e2e
