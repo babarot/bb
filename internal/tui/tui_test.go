@@ -596,12 +596,13 @@ func TestLogArea(t *testing.T) {
 		log.Info("read", logging.KeyDir, "/home/me/src", "n", i)
 	}
 	log.Warn("slow", logging.KeyErr, "timeout")
+	log.Info("job", logging.KeyPaths, "/home/me/a\n/home/me/b")
 	m, _ := loaded(t, func(s *Settings) { s.Records = recs })
 	text := strings.Join(plainLines(m), "\n")
-	if strings.Contains(text, "n=0") || strings.Contains(text, "n=1") || !strings.Contains(text, "n=2") {
+	if strings.Contains(text, "n=0") || strings.Contains(text, "n=1") || strings.Contains(text, "n=2") || !strings.Contains(text, "n=3") {
 		t.Errorf("not the latest records:\n%s", text)
 	}
-	if !strings.Contains(text, "WARN  slow  err=timeout") || !strings.Contains(text, "dir=~/src") || strings.Contains(text, "r1") {
+	if !strings.Contains(text, "WARN  slow  err=timeout") || !strings.Contains(text, "dir=~/src") || strings.Contains(text, "r1") || !strings.Contains(text, "paths=~/a, ~/b") {
 		t.Errorf("a record is not as expected:\n%s", text)
 	}
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: logMinHeight - 1})

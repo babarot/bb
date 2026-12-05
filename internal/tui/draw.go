@@ -551,8 +551,15 @@ func (m *Model) logLine(r logging.Record) line {
 		}
 		v := a.Value.String()
 		switch a.Key {
-		case logging.KeyDir, logging.KeyTo, logging.KeyPaths:
+		case logging.KeyDir, logging.KeyTo:
 			v = tilde(v, m.set.Home)
+		case logging.KeyPaths:
+			// A job logs its paths one a line.
+			ps := strings.Split(v, "\n")
+			for i, p := range ps {
+				ps[i] = tilde(p, m.set.Home)
+			}
+			v = strings.Join(ps, ", ")
 		}
 		attrs = append(attrs, a.Key+"="+name.Display(v))
 	}
