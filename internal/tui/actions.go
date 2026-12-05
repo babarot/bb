@@ -54,7 +54,7 @@ func takesFiles(argv []string) bool {
 // runAction runs a on the targets of the active pane, once the user says
 // yes when it asks first.
 func (m *Model) runAction(a Action) tea.Cmd {
-	p := m.panes[m.active]
+	p := m.panes[m.active].tab()
 	if inArchive(p.path) {
 		m.line.Refuse(m.now(), a.Name+": "+notOnDisk)
 		return nil
@@ -68,7 +68,7 @@ func (m *Model) runAction(a Action) tea.Cmd {
 			return nil
 		}
 	}
-	args, err := command.Expand(a.Run, command.Vars{Paths: paths, Dir: p.path, Other: m.panes[1-m.active].path})
+	args, err := command.Expand(a.Run, command.Vars{Paths: paths, Dir: p.path, Other: m.panes[1-m.active].tab().path})
 	if err != nil {
 		m.line.Refuse(m.now(), a.Name+": "+err.Error())
 		return nil
@@ -144,7 +144,8 @@ func (m *Model) ran(msg ranMsg) {
 		}
 		m.line.Say(m.now(), msg.name+": "+said)
 	}
-	for _, p := range m.panes {
+	for _, pn := range m.panes {
+		p := pn.tab()
 		if p.loaded {
 			m.eng.Reload(p.view)
 		}
@@ -168,7 +169,7 @@ func (m *Model) hideImages() tea.Cmd {
 }
 
 // fileTargets are the targets of p, refused when one is a directory.
-func (m *Model) fileTargets(p *pane, what string) (paths, shown []string, ok bool) {
+func (m *Model) fileTargets(p *tab, what string) (paths, shown []string, ok bool) {
 	paths, shown = m.targets(p)
 	if len(paths) == 0 {
 		return nil, nil, false
@@ -189,7 +190,7 @@ func (m *Model) fileTargets(p *pane, what string) (paths, shown []string, ok boo
 
 // edit opens the targets of p in the editor, which has the terminal until
 // it ends.
-func (m *Model) edit(p *pane) tea.Cmd {
+func (m *Model) edit(p *tab) tea.Cmd {
 	if len(m.set.Editor) == 0 {
 		// The files would be run as the program.
 		m.line.Refuse(m.now(), "edit: no editor is set")
@@ -204,7 +205,7 @@ func (m *Model) edit(p *pane) tea.Cmd {
 }
 
 // openApp opens each target of p with the system's default app.
-func (m *Model) openApp(p *pane) tea.Cmd {
+func (m *Model) openApp(p *tab) tea.Cmd {
 	if len(m.set.Open) == 0 {
 		m.line.Refuse(m.now(), "open with the default app: this system has no way to")
 		return nil
@@ -235,7 +236,7 @@ const openAtOnce = 5
 
 // copyPath puts the paths of the targets of p on the clipboard, a line
 // each, through the terminal.
-func (m *Model) copyPath(p *pane) tea.Cmd {
+func (m *Model) copyPath(p *tab) tea.Cmd {
 	paths, shown := m.targets(p)
 	if len(paths) == 0 {
 		return nil
@@ -275,7 +276,7 @@ func inArchive(path string) bool {
 
 // extract extracts the zip under the cursor of p into a new directory
 // beside it, named as the zip without .zip.
-func (m *Model) extract(p *pane) {
+func (m *Model) extract(p *tab) {
 	r, ok := p.current()
 	switch {
 	case !p.loaded || p.err != nil || !ok:

@@ -136,7 +136,7 @@ func inOrder(s, q string) bool {
 // renamePopup renames the file under the cursor. The name is typed as it
 // is shown; left as it was, nothing is renamed.
 type renamePopup struct {
-	pane *pane
+	pane *tab
 	dir  string
 	// from is the name on the disk, shown the shown name it starts with,
 	// inode the file's.
@@ -220,7 +220,7 @@ func renameError(err error) string {
 // rename opens the rename popup for the file under the cursor of p. With
 // marks it is refused: a rename is of one file, and acting on the cursor
 // while files are marked would act on what was not chosen.
-func (m *Model) rename(p *pane) {
+func (m *Model) rename(p *tab) {
 	r, ok := p.current()
 	switch {
 	case !p.loaded || p.err != nil || !ok:
@@ -241,7 +241,8 @@ func (m *Model) renaming(r *renamePopup, on bool) {
 	if r.inode == 0 {
 		return
 	}
-	for _, p := range m.panes {
+	for _, pn := range m.panes {
+		p := pn.tab()
 		if p.path != r.dir {
 			continue
 		}

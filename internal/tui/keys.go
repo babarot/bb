@@ -47,7 +47,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 
 // do runs action on the active pane, from a key or the palette.
 func (m *Model) do(a keymap.Action) tea.Cmd {
-	p := m.panes[m.active]
+	p := m.panes[m.active].tab()
 	if why, ok := archiveRefusals[a]; ok && inArchive(p.path) {
 		m.line.Refuse(m.now(), m.km.Help(a)+": "+why)
 		return nil
@@ -132,7 +132,7 @@ func (m *Model) do(a keymap.Action) tea.Cmd {
 // enter opens the directory under the cursor, or the one a symbolic link
 // under it points to: the engine says so when it is not one, and the pane
 // goes back.
-func (m *Model) enter(p *pane) tea.Cmd {
+func (m *Model) enter(p *tab) tea.Cmd {
 	if p.cursor == -1 && p.hasParent() {
 		m.parent(p)
 		return nil
@@ -159,7 +159,7 @@ func (m *Model) enter(p *pane) tea.Cmd {
 }
 
 // parent opens the directory above p's, with the cursor on the one left.
-func (m *Model) parent(p *pane) {
+func (m *Model) parent(p *tab) {
 	up := parentOf(p.path)
 	if up == "" {
 		return

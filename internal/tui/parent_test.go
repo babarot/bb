@@ -46,7 +46,7 @@ func TestTheParentRowIsNoTarget(t *testing.T) {
 			result(m, f, leftView, fixture()...)
 			result(m, f, rightView, fixture()...)
 			press(m, "g")
-			if p := m.panes[0]; p.cursor != -1 {
+			if p := m.panes[0].tab(); p.cursor != -1 {
 				t.Fatalf("g: the cursor is on row %d", p.cursor)
 			}
 			// Whatever the key opens is answered yes, then closed.
@@ -100,7 +100,7 @@ func TestParentRowGoesUp(t *testing.T) {
 
 	m, f = start(t, keymap.Default(), 100, 24, func(s *Settings) { s.Dir = "/" })
 	result(m, f, leftView, dir("usr"))
-	if m.panes[0].hasParent() || strings.Contains(screen(m), "..") {
+	if m.panes[0].tab().hasParent() || strings.Contains(screen(m), "..") {
 		t.Errorf("a parent row at the root:\n%s", screen(m))
 	}
 	press(m, "g", "enter")
@@ -130,7 +130,7 @@ func TestCursorOnEntering(t *testing.T) {
 		press(m, "j", "enter")
 		opened := len(f.opened[leftView])
 		press(m, k, "enter")
-		if p := m.panes[0]; p.cursor != 0 || p.touched || len(f.opened[leftView]) != opened {
+		if p := m.panes[0].tab(); p.cursor != 0 || p.touched || len(f.opened[leftView]) != opened {
 			t.Errorf("%s then enter while reading: row %d, touched %v, opened %v", k, p.cursor, p.touched, f.opened[leftView][opened:])
 		}
 	}
@@ -139,11 +139,11 @@ func TestCursorOnEntering(t *testing.T) {
 	result(m, f, leftView, fixture()...)
 	press(m, "g", "j", "enter")
 	result(m, f, leftView)
-	if p := m.panes[0]; p.cursor != -1 {
+	if p := m.panes[0].tab(); p.cursor != -1 {
 		t.Errorf("an empty directory: the cursor is on row %d", p.cursor)
 	}
 	result(m, f, leftView, file("new", 1))
-	if p := m.panes[0]; p.cursor != -1 {
+	if p := m.panes[0].tab(); p.cursor != -1 {
 		t.Errorf("a file came: the cursor left the parent row for %d", p.cursor)
 	}
 
@@ -153,7 +153,7 @@ func TestCursorOnEntering(t *testing.T) {
 	_, y := find(t, m, "..")
 	click(m, 10, y)
 	result(m, f, leftView, file("a", 1))
-	if p := m.panes[0]; p.cursor != -1 {
+	if p := m.panes[0].tab(); p.cursor != -1 {
 		t.Errorf("clicked while reading: the cursor is on row %d", p.cursor)
 	}
 
@@ -161,17 +161,17 @@ func TestCursorOnEntering(t *testing.T) {
 	// row; a touched one stays on its file, gone, until it leaves it.
 	m, f = loaded(t)
 	result(m, f, leftView)
-	if p := m.panes[0]; p.cursor != -1 || p.cursorName != "" {
+	if p := m.panes[0].tab(); p.cursor != -1 || p.cursorName != "" {
 		t.Errorf("emptied: row %d, name %q", p.cursor, p.cursorName)
 	}
 	m, f = loaded(t)
 	press(m, "j", "j")
 	result(m, f, leftView)
-	if r, ok := m.panes[0].current(); !ok || !r.gone {
+	if r, ok := m.panes[0].tab().current(); !ok || !r.gone {
 		t.Fatalf("emptied under the cursor: %+v", r)
 	}
 	press(m, "k")
-	if p := m.panes[0]; p.cursor != -1 || p.cursorName != "" || len(p.rows()) != 0 {
+	if p := m.panes[0].tab(); p.cursor != -1 || p.cursorName != "" || len(p.rows()) != 0 {
 		t.Errorf("left the gone row: row %d, name %q, rows %d", p.cursor, p.cursorName, len(p.rows()))
 	}
 }
@@ -180,7 +180,7 @@ func TestCursorOnEntering(t *testing.T) {
 func TestParentRowInAZip(t *testing.T) {
 	m, f := loaded(t, func(s *Settings) { s.Dir = "/d/a.zip" + model.ArchiveMark })
 	_ = f
-	if !m.panes[0].hasParent() {
+	if !m.panes[0].tab().hasParent() {
 		t.Fatal("no parent row at the top of a zip")
 	}
 	press(m, "g", "enter")
@@ -224,7 +224,7 @@ func TestTheDrawnCursorIsTheCurrentRow(t *testing.T) {
 		t.Helper()
 		m.render()
 		want := ".."
-		if r, ok := m.panes[0].current(); ok {
+		if r, ok := m.panes[0].tab().current(); ok {
 			want = r.Name
 		}
 		if got := drawnCursor(m); got != want {

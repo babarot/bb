@@ -246,7 +246,7 @@ func quits(cmd tea.Cmd) bool {
 
 // cursorName is the name on the disk under the cursor of pane i.
 func cursorName(m *Model, i int) string {
-	r, _ := m.panes[i].current()
+	r, _ := m.panes[i].tab().current()
 	return r.Name
 }
 
@@ -336,15 +336,15 @@ func TestMove(t *testing.T) {
 	}
 	// g goes to the parent row, which is no entry; past it, nothing.
 	press(m, "g", "k")
-	if _, ok := m.panes[0].current(); ok || m.panes[0].cursor != -1 {
-		t.Errorf("past the top: row %d", m.panes[0].cursor)
+	if _, ok := m.panes[0].tab().current(); ok || m.panes[0].tab().cursor != -1 {
+		t.Errorf("past the top: row %d", m.panes[0].tab().cursor)
 	}
 	press(m, "j")
 	if got := cursorName(m, 0); got != "docs" {
 		t.Errorf("down from the parent row: %q", got)
 	}
 	press(m, "ctrl+d")
-	if m.panes[0].cursor == 0 {
+	if m.panes[0].tab().cursor == 0 {
 		t.Error("a page down did not move")
 	}
 	press(m, "tab", "j")
@@ -424,8 +424,8 @@ func TestOldResultsAreDropped(t *testing.T) {
 	old := f.gens[leftView]
 	press(m, "enter")
 	m.Update(eventMsg{View: leftView, Gen: old, Listing: model.Listing{Entries: []model.Entry{file("stale", 1)}}})
-	if len(m.panes[0].rows()) != 0 || m.panes[0].loaded {
-		t.Errorf("an old result was shown: %+v", m.panes[0].rows())
+	if len(m.panes[0].tab().rows()) != 0 || m.panes[0].tab().loaded {
+		t.Errorf("an old result was shown: %+v", m.panes[0].tab().rows())
 	}
 }
 
@@ -454,7 +454,7 @@ func TestGoneRow(t *testing.T) {
 	press(m, "j", "j", "j") // build.sh
 	without := slices.DeleteFunc(fixture(), func(e model.Entry) bool { return e.Name == "build.sh" })
 	result(m, f, leftView, without...)
-	r, _ := m.panes[0].current()
+	r, _ := m.panes[0].tab().current()
 	if r.Name != "build.sh" || !r.gone {
 		t.Fatalf("the cursor is on %+v", r)
 	}
@@ -462,25 +462,25 @@ func TestGoneRow(t *testing.T) {
 		t.Errorf("row: %q", got)
 	}
 	press(m, "space")
-	if len(m.panes[0].marks) != 0 {
+	if len(m.panes[0].tab().marks) != 0 {
 		t.Error("a gone row was marked")
 	}
 	// Read again while still on it: it stays.
 	result(m, f, leftView, without...)
-	if r, _ := m.panes[0].current(); !r.gone {
+	if r, _ := m.panes[0].tab().current(); !r.gone {
 		t.Fatal("the gone row went while the cursor was on it")
 	}
 	press(m, "j")
 	if got := cursorName(m, 0); got != "photo.heic" {
 		t.Errorf("after leaving, the cursor is on %q", got)
 	}
-	if len(m.panes[0].rows()) != len(without) {
-		t.Errorf("the gone row stays: %d rows", len(m.panes[0].rows()))
+	if len(m.panes[0].tab().rows()) != len(without) {
+		t.Errorf("the gone row stays: %d rows", len(m.panes[0].tab().rows()))
 	}
 	// It comes back: no longer gone.
 	press(m, "k")
 	result(m, f, leftView, fixture()...)
-	if r, _ := m.panes[0].current(); r.gone || r.Name != "bin" {
+	if r, _ := m.panes[0].tab().current(); r.gone || r.Name != "bin" {
 		t.Errorf("cursor on %+v", r)
 	}
 }
@@ -490,18 +490,18 @@ func TestGoneRow(t *testing.T) {
 func TestMarks(t *testing.T) {
 	m, f := loaded(t)
 	press(m, "G", "k", "k", "k", "space", "space") // README.md, red^[[31m.txt
-	if got := len(m.panes[0].marks); got != 2 {
+	if got := len(m.panes[0].tab().marks); got != 2 {
 		t.Fatalf("%d marks", got)
 	}
 	if got := plainLines(m)[16]; !strings.Contains(got, "2 marked 4.0K") {
 		t.Errorf("bottom edge: %q", got)
 	}
 	result(m, f, leftView, slices.DeleteFunc(fixture(), func(e model.Entry) bool { return e.Name == "README.md" })...)
-	if got := len(m.panes[0].marks); got != 1 {
+	if got := len(m.panes[0].tab().marks); got != 1 {
 		t.Errorf("%d marks after one went", got)
 	}
 	press(m, "backspace")
-	if len(m.panes[0].marks) != 0 {
+	if len(m.panes[0].tab().marks) != 0 {
 		t.Error("marks kept in another directory")
 	}
 }

@@ -206,7 +206,7 @@ func (m *Model) peek(ctx context.Context, path string, size int64, n int, gen ui
 // preview shows, with its size and a key that changes when the file does;
 // "" when there is none, as on a directory, with why.
 func (m *Model) previewTarget() (path string, size int64, key, why string) {
-	p := m.panes[m.active]
+	p := m.panes[m.active].tab()
 	r, ok := p.current()
 	switch {
 	case !p.loaded || p.err != nil || !ok || r.gone:

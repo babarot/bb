@@ -66,12 +66,12 @@ func (m *Model) matcher(query string) *migemo.Matcher {
 
 // startSearch starts a search in the active pane.
 func (m *Model) startSearch() {
-	m.search = &searchState{in: newInput(""), from: m.panes[m.active].cursor}
+	m.search = &searchState{in: newInput(""), from: m.panes[m.active].tab().cursor}
 }
 
 // searchKey takes a key while a search is typed.
 func (m *Model) searchKey(msg tea.KeyPressMsg) tea.Cmd {
-	s, p := m.search, m.panes[m.active]
+	s, p := m.search, m.panes[m.active].tab()
 	k := msg.String()
 	switch {
 	case k == keymap.Back:
@@ -117,7 +117,7 @@ func isText(k string) bool { return ansi.StringWidth(k) == 1 && len([]rune(k)) =
 // findNext moves the cursor to the first row from the row from on, going
 // round, whose name has what query finds; it stays when none has.
 func (m *Model) findNext(query string, from int) bool {
-	p := m.panes[m.active]
+	p := m.panes[m.active].tab()
 	rows := p.rows()
 	if query == "" || len(rows) == 0 {
 		return false
@@ -144,7 +144,7 @@ func (m *Model) searchNext() {
 		m.line.Refuse(m.now(), "no search yet")
 		return
 	}
-	if !m.findNext(m.lastQuery, m.panes[m.active].cursor+1) {
+	if !m.findNext(m.lastQuery, m.panes[m.active].tab().cursor+1) {
 		m.line.Refuse(m.now(), "nothing matches "+m.lastQuery)
 	}
 }

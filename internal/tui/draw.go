@@ -64,7 +64,8 @@ func (m *Model) frame() (string, *tea.Cursor) {
 	px, py, pw, ph := m.previewBox()
 	paneH := m.paneHeight()
 	if bodyH > 0 {
-		for i, p := range m.panes {
+		for i, pn := range m.panes {
+			p := pn.tab()
 			x, w := 0, lw
 			if i == 1 {
 				x, w = lw, m.width-lw
@@ -155,7 +156,8 @@ func (m *Model) header() string {
 	l.add(m.st.name, " bb ")
 	l.add(m.st.dim, " // ")
 	room := max((m.width-l.w-4)/2-2, 4)
-	for i, p := range m.panes {
+	for i, pn := range m.panes {
+		p := pn.tab()
 		chip := " " + fitLeft(m.shownPath(p.path), room) + " "
 		if i == m.active {
 			l.add(m.st.chipOn, chip)
@@ -176,7 +178,7 @@ func (m *Model) shownPath(path string) string {
 // drawPane draws p in a frame w cells wide and h high: its path and volume
 // on the top edge, the column heads, the rows with a scrollbar column, and
 // where the cursor is on the bottom edge.
-func (m *Model) drawPane(p *pane, active bool, w, h int) []string {
+func (m *Model) drawPane(p *tab, active bool, w, h int) []string {
 	lines := make([]string, h)
 	for i := range lines {
 		lines[i] = m.st.base.Width(w).Render("")
@@ -306,7 +308,7 @@ func (c columns) head(w int) string {
 }
 
 // drawRow draws line at of p's list, w cells wide.
-func (m *Model) drawRow(p *pane, active bool, at int, c columns, w int) line {
+func (m *Model) drawRow(p *tab, active bool, at int, c columns, w int) line {
 	var l line
 	rows := p.rows()
 	i := p.at(at)
@@ -424,7 +426,7 @@ func readError(err error) string {
 // directory, a symbolic link, a program, an archive, an image, the rest.
 // drawParent draws the parent row: the way up, in the color of a
 // directory, with no size and no time.
-func (m *Model) drawParent(p *pane, active bool, c columns, w int) line {
+func (m *Model) drawParent(p *tab, active bool, c columns, w int) line {
 	var l line
 	isCur := p.cursor == -1
 	bg := m.st.base
@@ -615,7 +617,7 @@ func (m *Model) status() string {
 		s, _ := m.searchLine()
 		return s
 	}
-	p := m.panes[m.active]
+	p := m.panes[m.active].tab()
 	var right []string
 	if p.loaded && p.vol.FSType != "" {
 		v := p.vol.FSType

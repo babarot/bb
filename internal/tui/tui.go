@@ -198,7 +198,8 @@ func New(eng Engine, km keymap.Map, log *slog.Logger, set Settings) *Model {
 	m.st = newStyles(m.palette())
 	m.gfx = func(seq string) tea.Cmd { return tea.Raw(seq) }
 	m.jobs, m.retried, m.hidden, m.leftSaid = map[uint64]engine.Job{}, map[uint64]bool{}, map[uint64]string{}, map[string]bool{}
-	for _, p := range m.panes {
+	for _, pn := range m.panes {
+		p := pn.tab()
 		p.run = set.Run
 	}
 	return m
@@ -222,7 +223,8 @@ type tickMsg time.Time
 // Init opens the start directory in both panes, and listens to the engine
 // and the log.
 func (m *Model) Init() tea.Cmd {
-	for _, p := range m.panes {
+	for _, pn := range m.panes {
+		p := pn.tab()
 		p.open(m.eng, m.set.Dir, "", "")
 	}
 	cmds := []tea.Cmd{m.listen(), m.watchLog(), tea.Raw(terminalQuery), m.loadMigemo()}
@@ -313,7 +315,8 @@ func (m *Model) event(ev engine.Event) {
 		m.jobEvent(*ev.Job)
 		return
 	}
-	for _, p := range m.panes {
+	for _, pn := range m.panes {
+		p := pn.tab()
 		if p.view != ev.View {
 			continue
 		}
@@ -334,7 +337,8 @@ func (m *Model) event(ev engine.Event) {
 func (m *Model) tick() tea.Cmd {
 	now := m.now()
 	due := m.line.Due(now)
-	for _, p := range m.panes {
+	for _, pn := range m.panes {
+		p := pn.tab()
 		if until := p.freshUntil(now); !until.IsZero() && (due.IsZero() || until.Before(due)) {
 			due = until
 		}

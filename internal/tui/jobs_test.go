@@ -36,7 +36,7 @@ func withTrash(s *Settings) { s.Trash = []string{"gomi", "{paths}"} }
 // and those only, toward the other pane; the marks are then cleared.
 func TestCopyAndMove(t *testing.T) {
 	m, f := loaded(t)
-	m.panes[1].path = "/other"
+	m.panes[1].tab().path = "/other"
 	keys(m, "c")
 	if len(f.started) != 1 || !slices.Equal(f.started[0].Sources, []string{"/home/me/src/bb/docs"}) || f.started[0].Dest != "/other" || f.started[0].Kind != engine.JobCopy {
 		t.Fatalf("copy: %+v", f.started)
@@ -45,7 +45,7 @@ func TestCopyAndMove(t *testing.T) {
 	if len(f.started) != 2 || !slices.Equal(f.started[1].Sources, []string{"/home/me/src/bb/src", "/home/me/src/bb/bin"}) || f.started[1].Kind != engine.JobMove {
 		t.Fatalf("move: %+v", f.started[1])
 	}
-	if len(m.panes[0].marks) != 0 {
+	if len(m.panes[0].tab().marks) != 0 {
 		t.Error("the marks stay")
 	}
 	if !strings.Contains(screen(m), "moving 2 items to /other") {
@@ -86,12 +86,12 @@ func TestDeleteAsks(t *testing.T) {
 		keys(m, "D")
 	}
 	keys(m, "esc")
-	if len(f.started) != 0 || len(m.panes[0].marks) != 1 {
+	if len(f.started) != 0 || len(m.panes[0].tab().marks) != 1 {
 		t.Fatal("esc deleted, or cleared the marks")
 	}
 	keys(m, "D", "y")
-	if len(f.started) != 1 || f.started[0].Kind != engine.JobDelete || len(m.panes[0].marks) != 0 {
-		t.Fatalf("delete: %+v, marks %v", f.started, m.panes[0].marks)
+	if len(f.started) != 1 || f.started[0].Kind != engine.JobDelete || len(m.panes[0].tab().marks) != 0 {
+		t.Fatalf("delete: %+v, marks %v", f.started, m.panes[0].tab().marks)
 	}
 }
 

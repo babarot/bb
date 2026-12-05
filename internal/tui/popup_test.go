@@ -86,8 +86,8 @@ func TestPalette(t *testing.T) {
 		t.Fatalf("items for mark: %+v", sp.list.items)
 	}
 	press(m, "enter")
-	if m.pop != nil || len(m.panes[0].marks) != 1 {
-		t.Errorf("mark did not run: popup %v, marks %v", m.pop, m.panes[0].marks)
+	if m.pop != nil || len(m.panes[0].tab().marks) != 1 {
+		t.Errorf("mark did not run: popup %v, marks %v", m.pop, m.panes[0].tab().marks)
 	}
 
 	press(m, "ctrl+p", "x", "y", "z", "z", "y")
@@ -173,7 +173,7 @@ func TestRenameRefused(t *testing.T) {
 	if m.pop == nil || !strings.Contains(screen(m), "README.md: already exists") {
 		t.Fatalf("a rename onto a file:\n%s", screen(m))
 	}
-	if got := m.panes[0].cursorName; got != "build.sh" {
+	if got := m.panes[0].tab().cursorName; got != "build.sh" {
 		t.Errorf("after the failure the cursor follows %q", got)
 	}
 	f.renameErr = errors.ErrUnsupported
@@ -290,12 +290,12 @@ func TestScrollWithTheMouse(t *testing.T) {
 	m.render()
 	_, y := find(t, m, "file-03")
 	m.mouse(tea.MouseWheelMsg{X: 10, Y: y, Button: tea.MouseWheelDown})
-	p := m.panes[0]
+	p := m.panes[0].tab()
 	if p.top != wheelLines || p.line(p.cursor) != wheelLines {
 		t.Fatalf("after the wheel: top %d, cursor on line %d", p.top, p.line(p.cursor))
 	}
 	// The right pane is not moved by the wheel over the left.
-	if m.panes[1].top != 0 {
+	if m.panes[1].tab().top != 0 {
 		t.Error("the other pane scrolled")
 	}
 
@@ -339,25 +339,25 @@ func TestPopupMouse(t *testing.T) {
 		t.Fatalf("a click did not choose mark: %q", sp.list.items[*sp.list.sel].text)
 	}
 	clickOn(t, m, "mark")
-	if m.pop != nil || len(m.panes[0].marks) != 1 {
-		t.Fatalf("a second click did not run it: popup %v, marks %v", m.pop, m.panes[0].marks)
+	if m.pop != nil || len(m.panes[0].tab().marks) != 1 {
+		t.Fatalf("a second click did not run it: popup %v, marks %v", m.pop, m.panes[0].tab().marks)
 	}
 
 	press(m, "?")
-	before := m.panes[0].cursor
+	before := m.panes[0].tab().cursor
 	m.mouse(tea.MouseWheelMsg{X: m.width / 2, Y: m.box.y + 3, Button: tea.MouseWheelDown})
 	if h, ok := m.pop.(*helpPopup); !ok || h.top != wheelLines {
 		t.Errorf("the wheel over the ? list: %+v", m.pop)
 	}
 	m.mouse(tea.MouseWheelMsg{X: 0, Y: 5, Button: tea.MouseWheelDown})
-	if m.panes[0].top != 0 {
+	if m.panes[0].tab().top != 0 {
 		t.Error("the wheel reached a pane behind the popup")
 	}
 	click(m, 1, 5)
 	if m.pop != nil {
 		t.Fatal("a click outside did not close it")
 	}
-	if m.panes[0].cursor != before {
+	if m.panes[0].tab().cursor != before {
 		t.Error("the click outside reached the pane behind")
 	}
 }
@@ -443,7 +443,7 @@ func TestRenameWithListingsBetween(t *testing.T) {
 	result(m, f, rightView, renamedFixture("zzz")...)
 	run(m, cmd)
 	for i := range 2 {
-		if r, _ := m.panes[i].current(); r.Name != "zzz" || r.gone {
+		if r, _ := m.panes[i].tab().current(); r.Name != "zzz" || r.gone {
 			t.Errorf("pane %d: the cursor is on %+v", i, r)
 		}
 	}
@@ -468,7 +468,7 @@ func TestFailedRenameKeepsTheCursor(t *testing.T) {
 	// A file going later is gone, not followed: the rename is over.
 	press(m, "esc", "esc")
 	result(m, f, leftView, renamedFixture("other")...)
-	if r, _ := m.panes[0].current(); !r.gone {
+	if r, _ := m.panes[0].tab().current(); !r.gone {
 		t.Errorf("after the failed rename, a file that goes is followed: %+v", r)
 	}
 }
@@ -541,13 +541,13 @@ func TestWheelMovesTheCursorWhereItCannotScroll(t *testing.T) {
 	wheel := func(b tea.MouseButton) { m.mouse(tea.MouseWheelMsg{X: 10, Y: y, Button: b}) }
 	wheel(tea.MouseWheelDown)
 	wheel(tea.MouseWheelDown)
-	if got := cursorName(m, 0); got != "bin" || m.panes[0].top != 0 {
-		t.Errorf("down twice over a list that fits: on %q, top %d", got, m.panes[0].top)
+	if got := cursorName(m, 0); got != "bin" || m.panes[0].tab().top != 0 {
+		t.Errorf("down twice over a list that fits: on %q, top %d", got, m.panes[0].tab().top)
 	}
 	wheel(tea.MouseWheelUp)
 	wheel(tea.MouseWheelUp)
 	wheel(tea.MouseWheelUp)
-	if p := m.panes[0]; p.cursor != -1 {
+	if p := m.panes[0].tab(); p.cursor != -1 {
 		t.Errorf("up past the first entry: row %d", p.cursor)
 	}
 

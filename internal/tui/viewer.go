@@ -116,7 +116,8 @@ func (m *Model) drawViewer() []string {
 // rowAt is the row of the file at path in a pane showing its directory.
 func (m *Model) rowAt(path string) (row, bool) {
 	dir, base := filepath.Dir(path), filepath.Base(path)
-	for _, p := range m.panes {
+	for _, pn := range m.panes {
+		p := pn.tab()
 		if p.path != dir {
 			continue
 		}

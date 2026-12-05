@@ -118,7 +118,7 @@ func (m *Model) click(x, y int) tea.Cmd {
 // the scrollbar scrolls.
 func (m *Model) paneClick(i, x, y int) tea.Cmd {
 	m.active = i
-	p := m.panes[i]
+	p := m.panes[i].tab()
 	room := m.listRoom()
 	if y < 2 || y >= 2+room {
 		return nil
@@ -155,7 +155,7 @@ func (m *Model) paneClick(i, x, y int) tea.Cmd {
 
 // paneScroller is p's list as a scroller: moving it keeps the cursor on a
 // row shown.
-func (m *Model) paneScroller(p *pane, room int) scroller {
+func (m *Model) paneScroller(p *tab, room int) scroller {
 	return scroller{first: p.top, room: room, total: p.lines(), set: func(first int) {
 		p.top = max(0, min(first, p.lines()-room))
 		if cur := p.line(p.cursor); cur < p.top || cur >= p.top+room {
@@ -224,7 +224,7 @@ func (m *Model) wheel(x, y, d int) {
 			// The wheel scrolls the list; where it cannot (all of it
 			// shows, or its end is reached), it moves the cursor a row,
 			// so that the wheel always does something.
-			p := m.panes[i]
+			p := m.panes[i].tab()
 			s := m.paneScroller(p, m.listRoom())
 			before := p.top
 			s.set(s.first + d)

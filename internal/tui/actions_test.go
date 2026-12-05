@@ -13,7 +13,7 @@ import (
 // onto puts the cursor of the active pane on name.
 func onto(t *testing.T, m *Model, name string) {
 	t.Helper()
-	p := m.panes[m.active]
+	p := m.panes[m.active].tab()
 	for i, r := range p.rows() {
 		if r.Name == name {
 			p.moveTo(i)
@@ -49,8 +49,8 @@ func TestActionRuns(t *testing.T) {
 	if string(got) != want {
 		t.Errorf("ran with\n%s\nwant\n%s", got, want)
 	}
-	if f.reloads != reloads+2 || len(m.panes[0].marks) != 0 || m.commands != 0 {
-		t.Errorf("reloads %d, marks %v, running %d", f.reloads-reloads, m.panes[0].marks, m.commands)
+	if f.reloads != reloads+2 || len(m.panes[0].tab().marks) != 0 || m.commands != 0 {
+		t.Errorf("reloads %d, marks %v, running %d", f.reloads-reloads, m.panes[0].tab().marks, m.commands)
 	}
 	if !strings.Contains(screen(m), "list: done") {
 		t.Errorf("the status line does not say it ran:\n%s", screen(m))
@@ -192,15 +192,15 @@ func TestOpenManyAndMarks(t *testing.T) {
 	onto(t, m, "docs")
 	press(m, "space", "space", "space", "space", "space", "space")
 	press(m, "z")
-	if got, _ := os.ReadFile(out); string(got) != "{print}\n" || len(m.panes[0].marks) != 6 {
-		t.Errorf("ran with %q, marks %d", got, len(m.panes[0].marks))
+	if got, _ := os.ReadFile(out); string(got) != "{print}\n" || len(m.panes[0].tab().marks) != 6 {
+		t.Errorf("ran with %q, marks %d", got, len(m.panes[0].tab().marks))
 	}
 	press(m, "O")
 	if _, ok := m.pop.(*confirmPopup); !ok || m.commands != 0 {
 		t.Fatalf("opened 6 without asking: %d", m.commands)
 	}
 	press(m, "y")
-	if len(m.panes[0].marks) != 0 {
+	if len(m.panes[0].tab().marks) != 0 {
 		t.Error("the marks stay after opening")
 	}
 }

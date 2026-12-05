@@ -14,7 +14,7 @@ import (
 func TestFreshRows(t *testing.T) {
 	at := clock
 	m, f := loaded(t, func(s *Settings) { s.Now = func() time.Time { return at } })
-	p := m.panes[0]
+	p := m.panes[0].tab()
 	if len(p.fresh) != 0 {
 		t.Fatalf("the first listing stands out: %v", p.fresh)
 	}
@@ -42,11 +42,11 @@ func TestFreshRows(t *testing.T) {
 	}
 
 	// A listing after a failed read is compared with nothing.
-	m.panes[1].fresh = nil
+	m.panes[1].tab().fresh = nil
 	failure(m, f, rightView, os.ErrPermission)
 	result(m, f, rightView, fixture()...)
-	if len(m.panes[1].fresh) != 0 {
-		t.Errorf("the listing after a failed read stands out: %v", m.panes[1].fresh)
+	if len(m.panes[1].tab().fresh) != 0 {
+		t.Errorf("the listing after a failed read stands out: %v", m.panes[1].tab().fresh)
 	}
 
 	// Names first, then the whole listing: part of the first.
@@ -66,7 +66,7 @@ func TestFreshRowIsDrawn(t *testing.T) {
 	result(m, f, leftView, file("a", 1))
 	result(m, f, rightView, file("a", 1))
 	result(m, f, leftView, file("a", 1), file("b", 1))
-	p := m.panes[0]
+	p := m.panes[0].tab()
 	draw := func(i int) string { return m.drawRow(p, true, p.line(i), columnsFor(40), 40).s }
 	fresh, cur := draw(1), draw(0)
 	at = at.Add(freshFor)

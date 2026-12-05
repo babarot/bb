@@ -29,7 +29,7 @@ import (
 
 // targets are the paths and shown names an operation in p acts on: the
 // marked files, or the one under the cursor.
-func (m *Model) targets(p *pane) (paths, shown []string) {
+func (m *Model) targets(p *tab) (paths, shown []string) {
 	if !p.loaded || p.err != nil {
 		return nil, nil
 	}
@@ -61,8 +61,8 @@ func items(shown []string) string {
 }
 
 // transfer copies or moves the targets of p to the other pane's directory.
-func (m *Model) transfer(p *pane, kind engine.JobKind) {
-	other := m.panes[1-m.active]
+func (m *Model) transfer(p *tab, kind engine.JobKind) {
+	other := m.panes[1-m.active].tab()
 	if !other.loaded || other.err != nil {
 		m.line.Refuse(m.now(), kind.String()+": the other pane shows no directory")
 		return
@@ -83,7 +83,7 @@ func (m *Model) transfer(p *pane, kind engine.JobKind) {
 // trash sends the targets of p to the trash, by the command of the config
 // file. With none set, it says so and names the key that deletes for
 // good: it does not delete instead, which could not be undone.
-func (m *Model) trash(p *pane) {
+func (m *Model) trash(p *tab) {
 	if len(m.set.Trash) == 0 {
 		why := "trash: no [trash] command is set"
 		if keys := m.km.Keys("delete"); len(keys) > 0 {
@@ -101,7 +101,7 @@ func (m *Model) trash(p *pane) {
 }
 
 // delete deletes the targets of p for good, once the user says yes.
-func (m *Model) delete(p *pane) {
+func (m *Model) delete(p *tab) {
 	paths, shown := m.targets(p)
 	if len(paths) == 0 {
 		return
@@ -118,7 +118,7 @@ func (m *Model) delete(p *pane) {
 }
 
 // start starts spec and clears p's marks: they were what it acts on.
-func (m *Model) start(p *pane, spec engine.JobSpec) {
+func (m *Model) start(p *tab, spec engine.JobSpec) {
 	id := m.eng.Start(spec)
 	m.jobs[id] = engine.Job{ID: id, Spec: spec, State: engine.JobWaiting}
 	m.jobOrder = append(m.jobOrder, id)
@@ -127,7 +127,7 @@ func (m *Model) start(p *pane, spec engine.JobSpec) {
 
 // retry does again what the last job with failures failed at, deciding
 // every step anew; with none, it reads the active pane again.
-func (m *Model) retry(p *pane) {
+func (m *Model) retry(p *tab) {
 	for _, id := range slices.Backward(m.jobOrder) {
 		j := m.jobs[id]
 		if j.State != engine.JobDone || len(j.Failed) == 0 || m.retried[id] {
@@ -492,7 +492,7 @@ func jobNote(j engine.Job) string {
 
 // mkdirPopup makes a directory in its pane's directory.
 type mkdirPopup struct {
-	pane   *pane
+	pane   *tab
 	text   *input
 	note   string
 	failed bool
@@ -518,7 +518,7 @@ func (k *mkdirPopup) spec(m *Model) popupSpec {
 	}
 }
 
-func (m *Model) mkdir(p *pane) {
+func (m *Model) mkdir(p *tab) {
 	if !p.loaded || p.err != nil {
 		return
 	}
@@ -536,7 +536,7 @@ func leftByBB(n string) bool {
 // the user decides whether to delete them. On a volume where a name is
 // taken with an empty file before it is given, an empty file or directory
 // under a real name may be left too.
-func (m *Model) sayLeft(p *pane) {
+func (m *Model) sayLeft(p *tab) {
 	if m.leftSaid[p.path] || !slices.ContainsFunc(p.list, func(r row) bool { return r.left }) {
 		return
 	}
