@@ -1,0 +1,491 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"iter"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	bbfs "github.com/babarot/bb/internal/fs"
+	"github.com/babarot/bb/internal/model"
+)
+
+// fakeFS is a made-up file system: directories by path, a volume for
+// each, and gates that hold a directory's reads until the test opens them.
+type fakeFS struct {
+	mu      sync.Mutex
+	dirs    map[string][]model.Entry
+	errs    map[string]error
+	network map[string]bool
+	gates   map[string]chan struct{}
+	// reads counts the reads of each path; running and most count the
+	// reads in ReadDir now and the most there were at once, by network.
+	reads   map[string]int
+	running map[bool]int
+	most    map[bool]int
+	// started is told the path of every read that enters ReadDir.
+	started chan string
+}
+
+func newFakeFS() *fakeFS {
+	return &fakeFS{
+		dirs: map[string][]model.Entry{}, errs: map[string]error{}, network: map[string]bool{},
+		gates: map[string]chan struct{}{}, reads: map[string]int{}, running: map[bool]int{}, most: map[bool]int{},
+		started: make(chan string, 100),
+	}
+}
+
+func (f *fakeFS) set(path string, names ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	es := make([]model.Entry, len(names))
+	for i, n := range names {
+		es[i] = model.Entry{Name: n, Kind: model.KindFile}
+	}
+	f.dirs[path] = es
+	delete(f.errs, path)
+}
+
+// gate makes the reads of path wait until the returned function is called.
+func (f *fakeFS) gate(path string) (open func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ch := make(chan struct{})
+	f.gates[path] = ch
+	return sync.OnceFunc(func() { close(ch) })
+}
+
+func (f *fakeFS) ReadDir(ctx context.Context, path string) ([]model.Entry, error) {
+	f.mu.Lock()
+	net := f.network[path]
+	f.reads[path]++
+	f.running[net]++
+	f.most[net] = max(f.most[net], f.running[net])
+	gate := f.gates[path]
+	f.mu.Unlock()
+	f.started <- path
+	defer func() {
+		f.mu.Lock()
+		f.running[net]--
+		f.mu.Unlock()
+	}()
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.errs[path]; err != nil {
+		return nil, err
+	}
+	es, ok := f.dirs[path]
+	if !ok {
+		return nil, os.ErrNotExist
+	}
+	return slices.Clone(es), nil
+}
+
+func (f *fakeFS) Volume(path string) (model.Volume, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.network[path] {
+		return model.Volume{Network: true, FSType: "smbfs"}, nil
+	}
+	return model.Volume{FSType: "apfs"}, nil
+}
+
+func (f *fakeFS) readsOf(path string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.reads[path]
+}
+
+// manualTicker is a clock the test ticks by hand, one channel for each
+// interval.
+type manualTicker struct {
+	mu  sync.Mutex
+	chs map[time.Duration]chan time.Time
+}
+
+func (m *manualTicker) ticker(d time.Duration) (<-chan time.Time, func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.chs == nil {
+		m.chs = map[time.Duration]chan time.Time{}
+	}
+	ch := make(chan time.Time)
+	m.chs[d] = ch
+	return ch, func() {}
+}
+
+func (m *manualTicker) tick(t *testing.T, d time.Duration) {
+	t.Helper()
+	m.mu.Lock()
+	ch := m.chs[d]
+	m.mu.Unlock()
+	select {
+	case ch <- time.Now():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the engine does not take the tick")
+	}
+}
+
+func start(t *testing.T, fsys FS) (*Engine, *manualTicker) {
+	t.Helper()
+	clock := &manualTicker{}
+	e := New(fsys, Options{Ticker: clock.ticker})
+	t.Cleanup(e.Close)
+	return e, clock
+}
+
+func idle(t *testing.T, e *Engine) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := e.Idle(ctx); err != nil {
+		t.Fatal("the engine does not settle:", err)
+	}
+}
+
+// drain is every event waiting in the channel. Idle has returned, so every
+// event made is in the queue.
+func drain(e *Engine) []Event {
+	var evs []Event
+	for {
+		select {
+		case ev := <-e.Events():
+			evs = append(evs, ev)
+		case <-time.After(50 * time.Millisecond):
+			return evs
+		}
+	}
+}
+
+func names(ev Event) []string {
+	var ns []string
+	for _, e := range ev.Listing.Entries {
+		ns = append(ns, e.Name)
+	}
+	return ns
+}
+
+func TestOpenSendsTheListing(t *testing.T) {
+	f := newFakeFS()
+	f.set("/a", "x", "y")
+	e, _ := start(t, f)
+	gen := e.Open(1, "/a/")
+	idle(t, e)
+	evs := drain(e)
+	if len(evs) != 1 {
+		t.Fatalf("%d events, want 1", len(evs))
+	}
+	ev := evs[0]
+	if ev.View != 1 || ev.Gen != gen || ev.Err != nil || ev.Listing.Path != "/a" || ev.Listing.Volume.FSType != "apfs" || !slices.Equal(names(ev), []string{"x", "y"}) {
+		t.Errorf("event = %+v", ev)
+	}
+}
+
+// A directory left before its read ends is never sent: only the latest
+// open of a view reaches the screen, and the read left is canceled.
+func TestALeftDirectoryIsNeverSent(t *testing.T) {
+	f := newFakeFS()
+	f.set("/slow", "old")
+	f.set("/fast", "new")
+	open := f.gate("/slow")
+	defer open()
+	e, _ := start(t, f)
+	e.Open(1, "/slow")
+	<-f.started
+	gen := e.Open(1, "/fast")
+	idle(t, e)
+	evs := drain(e)
+	if len(evs) != 1 || evs[0].Gen != gen || evs[0].Listing.Path != "/fast" {
+		t.Fatalf("events = %+v", evs)
+	}
+}
+
+// A view forgotten and opened again never takes the read of its first
+// open for its own.
+func TestForgetThenOpen(t *testing.T) {
+	f := newFakeFS()
+	f.set("/a", "a")
+	f.set("/b", "b")
+	open := f.gate("/a")
+	e, _ := start(t, f)
+	e.Open(1, "/a")
+	<-f.started
+	e.Forget(1)
+	gen := e.Open(1, "/b")
+	open()
+	idle(t, e)
+	evs := drain(e)
+	if len(evs) != 1 || evs[0].Gen != gen || evs[0].Listing.Path != "/b" {
+		t.Fatalf("events = %+v", evs)
+	}
+}
+
+// A poll sends a directory only when it changed.
+func TestPollSendsOnlyChanges(t *testing.T) {
+	f := newFakeFS()
+	f.set("/a", "x")
+	e, clock := start(t, f)
+	e.Open(1, "/a")
+	idle(t, e)
+	drain(e)
+
+	clock.tick(t, pollLocal)
+	idle(t, e)
+	if evs := drain(e); len(evs) != 0 || f.readsOf("/a") != 2 {
+		t.Fatalf("an unchanged poll sent %+v after %d reads", evs, f.readsOf("/a"))
+	}
+	f.set("/a", "x", "z")
+	clock.tick(t, pollLocal)
+	idle(t, e)
+	evs := drain(e)
+	if len(evs) != 1 || !slices.Equal(names(evs[0]), []string{"x", "z"}) {
+		t.Fatalf("a changed poll sent %+v", evs)
+	}
+	// A network volume is polled on its own clock.
+	clock.tick(t, pollNetwork)
+	idle(t, e)
+	if f.readsOf("/a") != 3 {
+		t.Errorf("the network clock read a local directory: %d reads", f.readsOf("/a"))
+	}
+}
+
+// Reload sends the directory even when nothing changed.
+func TestReloadAlwaysSends(t *testing.T) {
+	f := newFakeFS()
+	f.set("/a", "x")
+	e, _ := start(t, f)
+	gen := e.Open(1, "/a")
+	idle(t, e)
+	drain(e)
+	e.Reload(1)
+	idle(t, e)
+	if evs := drain(e); len(evs) != 1 || evs[0].Gen != gen {
+		t.Fatalf("events = %+v", evs)
+	}
+}
+
+// A reload asked for while a read runs is not lost: one more read follows.
+func TestReloadWhileReading(t *testing.T) {
+	f := newFakeFS()
+	f.set("/a", "x")
+	open := f.gate("/a")
+	e, _ := start(t, f)
+	e.Open(1, "/a")
+	<-f.started
+	f.set("/a", "x", "y")
+	e.Reload(1)
+	open()
+	idle(t, e)
+	evs := drain(e)
+	if len(evs) != 2 || !slices.Equal(names(evs[1]), []string{"x", "y"}) || f.readsOf("/a") != 2 {
+		t.Fatalf("events = %+v after %d reads", evs, f.readsOf("/a"))
+	}
+}
+
+// An error is sent once, with the directory's path, and again only when
+// it changes; a poll that reads the directory again after it is fixed
+// sends it.
+func TestErrors(t *testing.T) {
+	f := newFakeFS()
+	f.errs["/a"] = os.ErrPermission
+	e, clock := start(t, f)
+	e.Open(1, "/a")
+	idle(t, e)
+	evs := drain(e)
+	if len(evs) != 1 || !errors.Is(evs[0].Err, os.ErrPermission) || evs[0].Listing.Path != "/a" {
+		t.Fatalf("events = %+v", evs)
+	}
+	clock.tick(t, pollLocal)
+	idle(t, e)
+	if evs := drain(e); len(evs) != 0 {
+		t.Fatalf("the same error sent again: %+v", evs)
+	}
+	f.set("/a", "x")
+	clock.tick(t, pollLocal)
+	idle(t, e)
+	if evs := drain(e); len(evs) != 1 || evs[0].Err != nil || !slices.Equal(names(evs[0]), []string{"x"}) {
+		t.Fatalf("events = %+v", evs)
+	}
+}
+
+// A directory read while a file operation changes it is read again when
+// the operation ends, so that the screen does not keep the half-changed
+// state.
+func TestHoldReadsAgain(t *testing.T) {
+	f := newFakeFS()
+	f.set("/a", "x")
+	e, clock := start(t, f)
+	e.Open(1, "/a")
+	idle(t, e)
+	drain(e)
+
+	release := e.Hold("/a/")
+	f.set("/a", "x", "half")
+	clock.tick(t, pollLocal)
+	idle(t, e)
+	drain(e)
+	f.set("/a", "x", "done")
+	release()
+	release() // a second call does nothing
+	idle(t, e)
+	evs := drain(e)
+	if len(evs) != 1 || !slices.Equal(names(evs[0]), []string{"done", "x"}) && !slices.Equal(names(evs[0]), []string{"x", "done"}) {
+		t.Fatalf("events after the hold = %+v", evs)
+	}
+	// A hold with no read during it reads nothing more.
+	reads := f.readsOf("/a")
+	e.Hold("/a")()
+	idle(t, e)
+	if f.readsOf("/a") != reads {
+		t.Errorf("a hold with no read during it read again")
+	}
+}
+
+// A slow network volume never makes a local read wait, and runs at most
+// its own number of reads at once.
+func TestNetworkReadsDoNotHoldLocalOnes(t *testing.T) {
+	f := newFakeFS()
+	var opens []func()
+	for i := range 5 {
+		p := "/net/" + string(rune('a'+i))
+		f.set(p, "n")
+		f.network[p] = true
+		opens = append(opens, f.gate(p))
+	}
+	f.set("/local", "l")
+	e, _ := start(t, f)
+	for i := range 5 {
+		e.Open(View(10+i), "/net/"+string(rune('a'+i)))
+	}
+	for range maxNetworkReads {
+		<-f.started
+	}
+	gen := e.Open(1, "/local")
+	select {
+	case ev := <-e.Events():
+		if ev.Gen != gen {
+			t.Fatalf("event = %+v", ev)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a local read waited for the network ones")
+	}
+	for _, open := range opens {
+		open()
+	}
+	idle(t, e)
+	if f.most[true] != maxNetworkReads {
+		t.Errorf("%d network reads at once, want %d", f.most[true], maxNetworkReads)
+	}
+}
+
+func TestLimiterOrder(t *testing.T) {
+	l := newLimiter(1)
+	ctx := context.Background()
+	if err := l.acquire(ctx, prioPoll); err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan string, 3)
+	var wg sync.WaitGroup
+	wait := func(name string, p priority) {
+		wg.Go(func() {
+			if err := l.acquire(ctx, p); err == nil {
+				got <- name
+				l.release()
+			}
+		})
+	}
+	wait("poll", prioPoll)
+	waitFor(t, func() bool { return queued(l) == 1 })
+	wait("user", prioUser)
+	waitFor(t, func() bool { return queued(l) == 2 })
+	// One that gives up while waiting leaves no trace.
+	cctx, cancel := context.WithCancel(ctx)
+	errc := make(chan error, 1)
+	go func() { errc <- l.acquire(cctx, prioUser) }()
+	waitFor(t, func() bool { return queued(l) == 3 })
+	cancel()
+	if err := <-errc; !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	l.release()
+	wg.Wait()
+	close(got)
+	if order := slices.Collect(chanSeq(got)); !slices.Equal(order, []string{"user", "poll"}) {
+		t.Errorf("order = %v", order)
+	}
+	if l.free != 1 {
+		t.Errorf("%d places free, want 1", l.free)
+	}
+}
+
+func queued(l *limiter) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for _, w := range l.wait {
+		n += len(w)
+	}
+	return n
+}
+
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func chanSeq[T any](ch <-chan T) iter.Seq[T] {
+	return func(yield func(T) bool) {
+		for v := range ch {
+			if !yield(v) {
+				return
+			}
+		}
+	}
+}
+
+// The engine reads a real directory, and sees a file made in it at the
+// next poll.
+func TestRealDirectory(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a"), []byte("hi"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e, clock := start(t, bbfs.Disk{})
+	e.Open(1, dir)
+	idle(t, e)
+	evs := drain(e)
+	if len(evs) != 1 || evs[0].Err != nil || !slices.Equal(names(evs[0]), []string{"a"}) || evs[0].Listing.Entries[0].Size != 2 {
+		t.Fatalf("events = %+v", evs)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "b"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	tick := pollLocal
+	if evs[0].Listing.Volume.Network {
+		tick = pollNetwork
+	}
+	clock.tick(t, tick)
+	idle(t, e)
+	evs = drain(e)
+	if len(evs) != 1 || !slices.Equal(names(evs[0]), []string{"a", "b"}) || evs[0].Listing.Entries[1].Kind != model.KindDir {
+		t.Fatalf("events = %+v", evs)
+	}
+}

@@ -23,11 +23,14 @@ import (
 // A package not in the table fails the test, so a new one is placed here
 // on purpose.
 var layers = []layer{
+	{"internal/model", 0, nil, nil, "The values passed between packages: a directory's entries as read, and the volume they are on"},
 	{"internal/logging", 0, nil, nil, "The slog logger, the log file, the attribute keys, and the records kept in memory for the screen"},
 	{"internal/near", 0, nil, nil, "The closest of a few names to one mistyped, for a did-you-mean"},
 	{"internal/theme", 0, nil, nil, "The color schemes, the only place colors come from"},
 	{"internal/config", 1, []string{"internal/near", "internal/theme"}, []string{"github.com/pelletier/go-toml/v2"}, "Reading the config file and reporting its mistakes where they are"},
 	{"internal/tui/keymap", 1, []string{"internal/near"}, nil, "Keys bound to actions by name"},
+	{"internal/fs", 2, []string{"internal/model"}, []string{"golang.org/x/sys/unix"}, "Reading the file system: a directory's entries (getattrlistbulk on macOS) and the volume a path is on"},
+	{"internal/engine", 3, []string{"internal/logging", "internal/model"}, nil, "What bb knows of the directories on screen, and the one place that reads them: generations, limits on reads at once, polls"},
 	{"internal/tui", 4, []string{"internal/theme", "internal/tui/keymap"}, []string{"charm.land/bubbletea/v2", "charm.land/lipgloss/v2"}, "The screen"},
 	{"internal/app", 5, []string{"internal/config", "internal/logging", "internal/tui", "internal/tui/keymap"}, nil, "Putting it together: flags, the config file, the log, the keymap, and starting the screen"},
 	{"", 6, []string{"internal/app"}, nil, "Calls app.Run"},
@@ -46,9 +49,9 @@ type layer struct {
 
 // reach are the parts of the standard library that reach outside the
 // process, and the packages allowed to use each: running other programs
-// belongs to the package that runs the trash command and the editor, and
-// the system calls to the package that reads the disk. None of them exists
-// yet, so no package may use these.
+// belongs to the package that runs the trash command and the editor, which
+// does not exist yet, and the system calls to the package that reads the
+// disk.
 var reach = map[string][]string{
 	"net":      {},
 	"net/http": {},
@@ -63,22 +66,46 @@ type goPackage struct {
 	Imports    []string
 }
 
+// targets are the systems bb is built for. Each package's imports are
+// read for every one of them and put together, so that a file only one
+// system builds is checked on every system the tests run on.
+var targets = []string{"darwin", "linux"}
+
 func listPackages(t *testing.T) []goPackage {
 	t.Helper()
-	out, err := exec.Command("go", "list", "-json", "./...").Output()
-	if err != nil {
-		t.Fatalf("go list: %v", err)
-	}
-	var pkgs []goPackage
-	dec := json.NewDecoder(bytes.NewReader(out))
-	for {
-		var p goPackage
-		if err := dec.Decode(&p); err == io.EOF {
-			break
-		} else if err != nil {
-			t.Fatal(err)
+	byPath := map[string]*goPackage{}
+	var order []string
+	for _, goos := range targets {
+		cmd := exec.Command("go", "list", "-json", "./...")
+		cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH=arm64", "CGO_ENABLED=0")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("go list for %s: %v", goos, err)
 		}
-		pkgs = append(pkgs, p)
+		dec := json.NewDecoder(bytes.NewReader(out))
+		for {
+			var p goPackage
+			if err := dec.Decode(&p); err == io.EOF {
+				break
+			} else if err != nil {
+				t.Fatalf("go list for %s: %v", goos, err)
+			}
+			have := byPath[p.ImportPath]
+			if have == nil {
+				byPath[p.ImportPath] = &p
+				order = append(order, p.ImportPath)
+				continue
+			}
+			for _, imp := range p.Imports {
+				if !slices.Contains(have.Imports, imp) {
+					have.Imports = append(have.Imports, imp)
+				}
+			}
+		}
+	}
+	pkgs := make([]goPackage, len(order))
+	for i, path := range order {
+		pkgs[i] = *byPath[path]
 	}
 	return pkgs
 }

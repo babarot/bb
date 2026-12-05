@@ -1,0 +1,462 @@
+// Package engine holds what bb knows of the directories on screen, and is
+// the one place that reads them. The screen asks it to open a directory
+// for a view (a pane) and gets the result as an event; it never reads the
+// disk itself, so a slow volume cannot stop the screen.
+//
+// Every open is given a generation, and a result reaches the screen only
+// while its generation is the view's latest: a directory left before its
+// read ends is never drawn. Reads run in the background, a few at a time
+// for each kind of volume, and the directories on screen are read again
+// at an interval to see changes.
+//
+// The engine does not import Bubble Tea. It sends its own events on a
+// channel, and the screen turns them into messages, so that it can be
+// tested without a terminal.
+package engine
+
+import (
+	"context"
+	"log/slog"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/babarot/bb/internal/logging"
+	"github.com/babarot/bb/internal/model"
+)
+
+// FS is what the engine reads the disk through.
+type FS interface {
+	// ReadDir reads the entries of the directory at path, sorted by name.
+	ReadDir(ctx context.Context, path string) ([]model.Entry, error)
+	// Volume says what path is on.
+	Volume(path string) (model.Volume, error)
+}
+
+// View is a place on screen that shows a directory, numbered by the
+// caller: the left pane, the right pane.
+type View int
+
+// Event is the result of a read, for the view that asked for it.
+type Event struct {
+	View View
+	// Gen is the open the result belongs to, as Open returned it. The
+	// engine sends only results of a view's latest open, but one sent just
+	// before an Open may still be in the channel: the screen drops an event
+	// whose Gen is not the one its last Open returned.
+	Gen uint64
+	// Listing is the directory as read; its Path and Volume are set even
+	// when Err is.
+	Listing model.Listing
+	Err     error
+}
+
+// The intervals at which the directories on screen are read again. A
+// network volume is read less often, to spare the server; changes are not
+// always announced there. They are constants: there is no right value
+// that differs by person.
+const (
+	pollLocal   = time.Second
+	pollNetwork = 3 * time.Second
+)
+
+// The most reads that run at once, for each kind of volume, so that a slow
+// network volume never makes a local read wait.
+const (
+	maxLocalReads   = 8
+	maxNetworkReads = 2
+)
+
+// priority orders the reads waiting for a kind of volume: what the user
+// asked for, then the directories on screen read again.
+type priority int
+
+const (
+	prioUser priority = iota
+	prioPoll
+	numPriorities
+)
+
+// Ticker makes the clock of the polls: a channel that ticks every d, and a
+// function that stops it.
+type Ticker func(d time.Duration) (<-chan time.Time, func())
+
+// Options are what New needs besides the file system.
+type Options struct {
+	Log *slog.Logger
+	// Ticker is the clock of the polls; real time when nil. Tests give one
+	// they tick by hand.
+	Ticker Ticker
+}
+
+// Engine reads directories for views. Its methods may be called from any
+// goroutine.
+type Engine struct {
+	fs  FS
+	log *slog.Logger
+
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	mu    sync.Mutex
+	views map[View]*view
+	holds map[string]*hold
+	// work counts the reads queued or running; idle is closed when it
+	// falls to 0, and made anew when it rises from 0.
+	work int
+	idle chan struct{}
+
+	// gens numbers the opens and reads numbers the reads, across every
+	// view, so that a view forgotten and opened again never takes an old
+	// read for its own.
+	gens, reads uint64
+
+	local, network *limiter
+
+	events *queue
+	stops  []func()
+}
+
+// view is what the engine knows of a view.
+type view struct {
+	path string
+	gen  uint64
+	// vol is the volume of path, once a read has asked; nil before.
+	vol *model.Volume
+	// running is true while a read for the view is queued or running,
+	// reading is that read's number, and again asks for one more when it
+	// ends, at againPrio.
+	running   bool
+	reading   uint64
+	again     bool
+	againPrio priority
+	cancel    context.CancelFunc
+	// last is the result last sent, to send a poll's only when it changed.
+	last    []model.Entry
+	lastErr string
+	sent    bool
+}
+
+// hold is a directory a file operation is changing.
+type hold struct {
+	n int
+	// readDuring is true when a read of the directory ran while it was
+	// held: it may show the directory half changed, so it is read again
+	// once the hold ends.
+	readDuring bool
+}
+
+// New starts an engine that reads through fsys. Close stops it.
+func New(fsys FS, opt Options) *Engine {
+	log := opt.Log
+	if log == nil {
+		log = logging.Discard()
+	}
+	ticker := opt.Ticker
+	if ticker == nil {
+		ticker = realTicker
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	e := &Engine{
+		fs:      fsys,
+		log:     log,
+		ctx:     ctx,
+		cancel:  cancel,
+		views:   map[View]*view{},
+		holds:   map[string]*hold{},
+		idle:    closedChan(),
+		local:   newLimiter(maxLocalReads),
+		network: newLimiter(maxNetworkReads),
+		events:  newQueue(ctx),
+	}
+	localTick, stopLocal := ticker(pollLocal)
+	networkTick, stopNetwork := ticker(pollNetwork)
+	e.stops = []func(){stopLocal, stopNetwork}
+	go e.poll(localTick, networkTick)
+	return e
+}
+
+// Close stops the engine: no read starts after it, and no event is sent.
+// A read in a system call ends when the call does.
+func (e *Engine) Close() {
+	e.cancel()
+	for _, stop := range e.stops {
+		stop()
+	}
+}
+
+// Events is the channel the results come on, in the order they were made.
+// It is never closed; it stops sending once the engine is closed.
+func (e *Engine) Events() <-chan Event { return e.events.out }
+
+// Open shows the directory at path in v, and returns the generation its
+// results will carry. A read still running for v is canceled, and its
+// result is never sent. The first result of an open is always sent.
+func (e *Engine) Open(v View, path string) uint64 {
+	path = filepath.Clean(path)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	vw := e.views[v]
+	if vw == nil {
+		vw = &view{}
+		e.views[v] = vw
+	}
+	e.gens++
+	vw.gen = e.gens
+	vw.path = path
+	vw.vol = nil
+	vw.last, vw.lastErr, vw.sent = nil, "", false
+	if vw.cancel != nil {
+		vw.cancel()
+	}
+	e.schedule(v, vw, prioUser)
+	return vw.gen
+}
+
+// Reload reads v's directory again, and sends the result even when
+// nothing changed, as the user asked for it.
+func (e *Engine) Reload(v View) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if vw := e.views[v]; vw != nil {
+		vw.sent = false
+		e.schedule(v, vw, prioUser)
+	}
+}
+
+// Forget stops reading for v: a read still running is canceled, and its
+// result and any later one are never sent.
+func (e *Engine) Forget(v View) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if vw := e.views[v]; vw != nil {
+		if vw.cancel != nil {
+			vw.cancel()
+		}
+		delete(e.views, v)
+	}
+}
+
+// Hold marks dir as being changed by a file operation until the returned
+// function is called. A read of dir that runs while it is held may see it
+// half changed, so the views showing dir read it again when the hold ends.
+func (e *Engine) Hold(dir string) (release func()) {
+	dir = filepath.Clean(dir)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	h := e.holds[dir]
+	if h == nil {
+		h = &hold{}
+		e.holds[dir] = h
+	}
+	h.n++
+	for _, vw := range e.views {
+		if vw.path == dir && vw.running {
+			h.readDuring = true
+		}
+	}
+	var once sync.Once
+	return func() { once.Do(func() { e.release(dir) }) }
+}
+
+func (e *Engine) release(dir string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	h := e.holds[dir]
+	h.n--
+	if h.n > 0 {
+		return
+	}
+	delete(e.holds, dir)
+	if !h.readDuring {
+		return
+	}
+	for v, vw := range e.views {
+		if vw.path == dir {
+			e.schedule(v, vw, prioPoll)
+		}
+	}
+}
+
+// Idle waits until no read is queued or running, or ctx ends. The events
+// of the reads it waited for are in the channel by then. Tests wait with
+// it instead of sleeping.
+func (e *Engine) Idle(ctx context.Context) error {
+	for {
+		e.mu.Lock()
+		ch := e.idle
+		e.mu.Unlock()
+		select {
+		case <-ch:
+			e.mu.Lock()
+			done := e.work == 0
+			e.mu.Unlock()
+			if done {
+				return nil
+			}
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+// schedule starts a read for v, or asks for one more after the one
+// running. e.mu is held.
+func (e *Engine) schedule(v View, vw *view, p priority) {
+	if e.ctx.Err() != nil {
+		return
+	}
+	if vw.running {
+		if !vw.again || p < vw.againPrio {
+			vw.againPrio = p
+		}
+		vw.again = true
+		return
+	}
+	vw.running = true
+	e.reads++
+	vw.reading = e.reads
+	if e.work == 0 {
+		e.idle = make(chan struct{})
+	}
+	e.work++
+	ctx, cancel := context.WithCancel(e.ctx)
+	vw.cancel = cancel
+	go e.read(ctx, v, vw.reading, vw.gen, vw.path, vw.vol, p)
+}
+
+// read reads path for v's open gen, and sends the result if gen is still
+// v's latest.
+func (e *Engine) read(ctx context.Context, v View, id, gen uint64, path string, vol *model.Volume, p priority) {
+	if vol == nil {
+		got, err := e.fs.Volume(path)
+		if err != nil {
+			// Taken as local: the read that follows says what is wrong.
+			e.log.Debug("volume unknown", logging.KeyDir, path, logging.KeyErr, err.Error())
+		}
+		vol = &got
+	}
+	lim := e.local
+	if vol.Network {
+		lim = e.network
+	}
+	var entries []model.Entry
+	err := lim.acquire(ctx, p)
+	start := time.Now()
+	if err == nil {
+		e.noteRead(path)
+		entries, err = e.fs.ReadDir(ctx, path)
+		lim.release()
+	}
+	e.log.Debug("read", logging.KeyDir, path, logging.KeyEntries, len(entries), logging.KeyFS, vol.FSType,
+		logging.KeyDurationMS, time.Since(start).Milliseconds(), logging.KeyErr, errString(err))
+	e.finish(v, id, gen, path, vol, entries, err, p, start)
+}
+
+// noteRead marks a read of path that starts while path is held.
+func (e *Engine) noteRead(path string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if h := e.holds[path]; h != nil {
+		h.readDuring = true
+	}
+}
+
+// finish sends a read's result when it is still wanted, and starts the
+// read asked for while it ran.
+func (e *Engine) finish(v View, id, gen uint64, path string, vol *model.Volume, entries []model.Entry, err error, p priority, readAt time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	defer e.ended()
+	vw := e.views[v]
+	if vw == nil || vw.reading != id {
+		// The view was forgotten while the read ran.
+		return
+	}
+	if vw.gen == gen && e.ctx.Err() == nil {
+		vw.vol = vol
+		if e.changed(vw, entries, err) || p == prioUser || !vw.sent {
+			ev := Event{View: v, Gen: gen, Listing: model.Listing{Path: path, Volume: *vol, Entries: entries, ReadAt: readAt}, Err: err}
+			if err != nil {
+				ev.Listing.Entries = nil
+			}
+			e.events.push(ev)
+			vw.sent = true
+		}
+		if err != nil {
+			vw.last, vw.lastErr = nil, err.Error()
+		} else {
+			vw.last, vw.lastErr = entries, ""
+		}
+	}
+	vw.running = false
+	vw.cancel = nil
+	if vw.again {
+		vw.again = false
+		e.schedule(v, vw, vw.againPrio)
+	}
+}
+
+// ended counts a read as ended, after any read it started, and wakes Idle
+// when no work is left. e.mu is held.
+func (e *Engine) ended() {
+	e.work--
+	if e.work == 0 {
+		close(e.idle)
+	}
+}
+
+// changed reports whether a read differs from the last one sent for vw.
+func (e *Engine) changed(vw *view, entries []model.Entry, err error) bool {
+	if err != nil {
+		return err.Error() != vw.lastErr
+	}
+	return vw.lastErr != "" || !slices.EqualFunc(vw.last, entries, sameEntry)
+}
+
+func sameEntry(a, b model.Entry) bool {
+	return a.Name == b.Name && a.Kind == b.Kind && a.Size == b.Size && a.ModTime.Equal(b.ModTime) && a.Perm == b.Perm && a.Inode == b.Inode
+}
+
+// poll reads the directories on screen again at each tick of their kind of
+// volume. A view whose read is still running is skipped, and one whose
+// volume is not known yet waits for its first read.
+func (e *Engine) poll(localTick, networkTick <-chan time.Time) {
+	for {
+		var network bool
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-localTick:
+		case <-networkTick:
+			network = true
+		}
+		e.mu.Lock()
+		for v, vw := range e.views {
+			if vw.running || vw.vol == nil || vw.vol.Network != network {
+				continue
+			}
+			e.schedule(v, vw, prioPoll)
+		}
+		e.mu.Unlock()
+	}
+}
+
+func realTicker(d time.Duration) (<-chan time.Time, func()) {
+	t := time.NewTicker(d)
+	return t.C, t.Stop
+}
+
+func closedChan() chan struct{} {
+	ch := make(chan struct{})
+	close(ch)
+	return ch
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}

@@ -7,11 +7,14 @@ bb is split into layers. A package imports only packages of lower layers, and on
 <!-- layers:start -->
 | Layer | Package | Does | May import | Outside modules |
 |---|---|---|---|---|
+| 0 | `internal/model` | The values passed between packages: a directory's entries as read, and the volume they are on | - | - |
 | 0 | `internal/logging` | The slog logger, the log file, the attribute keys, and the records kept in memory for the screen | - | - |
 | 0 | `internal/near` | The closest of a few names to one mistyped, for a did-you-mean | - | - |
 | 0 | `internal/theme` | The color schemes, the only place colors come from | - | - |
 | 1 | `internal/config` | Reading the config file and reporting its mistakes where they are | `internal/near`, `internal/theme` | `github.com/pelletier/go-toml/v2` |
 | 1 | `internal/tui/keymap` | Keys bound to actions by name | `internal/near` | - |
+| 2 | `internal/fs` | Reading the file system: a directory's entries (getattrlistbulk on macOS) and the volume a path is on | `internal/model` | `golang.org/x/sys/unix` |
+| 3 | `internal/engine` | What bb knows of the directories on screen, and the one place that reads them: generations, limits on reads at once, polls | `internal/logging`, `internal/model` | - |
 | 4 | `internal/tui` | The screen | `internal/theme`, `internal/tui/keymap` | `charm.land/bubbletea/v2`, `charm.land/lipgloss/v2` |
 | 5 | `internal/app` | Putting it together: flags, the config file, the log, the keymap, and starting the screen | `internal/config`, `internal/logging`, `internal/tui`, `internal/tui/keymap` | - |
 | 6 | `main` | Calls app.Run | `internal/app` | - |
