@@ -670,7 +670,7 @@ func (j *jobRun) writeFile(src, dst string, sid model.Identity, a Answer, dstWas
 		// Kept beside the file there, under the first free name.
 		for i := 2; i < 1000; i++ {
 			j.wrote = filepath.Join(filepath.Dir(dst), besideName(filepath.Base(dst), i))
-			err := fsys.Commit(tmp, j.wrote)
+			err := fsys.CommitTemp(tmp, j.wrote)
 			if !errors.Is(err, fs.ErrExist) {
 				return j.committed(tmp, err)
 			}
@@ -678,7 +678,7 @@ func (j *jobRun) writeFile(src, dst string, sid model.Identity, a Answer, dstWas
 		j.discard(tmp)
 		return false, fmt.Errorf("%s: no free name beside it", filepath.Base(dst))
 	}
-	err = fsys.Commit(tmp, dst)
+	err = fsys.CommitTemp(tmp, dst)
 	if errors.Is(err, fs.ErrExist) {
 		j.discard(tmp)
 		return false, errTaken
@@ -805,7 +805,11 @@ func (j *jobRun) replace(tmp, dst string, dstWas model.Identity, source bool) (b
 		j.putBack(kept, dst)
 		return false, fmt.Errorf("%s: changed since you chose to replace it; nothing was replaced", filepath.Base(dst))
 	}
-	if err := fsys.Commit(tmp, dst); err != nil {
+	commit := fsys.CommitTemp
+	if source {
+		commit = fsys.Commit
+	}
+	if err := commit(tmp, dst); err != nil {
 		if uerr := j.unsure(err); isUnsure(uerr) {
 			j.note("%s is kept as %s", dst, kept)
 			return false, uerr
@@ -1058,6 +1062,7 @@ func (j *jobRun) deleteCopied(done []copied, keep []string) error {
 		}
 		if err := fsys.Remove(aside); err != nil {
 			if uerr := j.unsure(err); isUnsure(uerr) {
+				j.note("%s may still be there as %s", c.path, aside)
 				return uerr
 			}
 			j.putBack(aside, c.path)

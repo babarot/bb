@@ -50,23 +50,20 @@ func identityOf(fi iofs.FileInfo) model.Identity {
 
 // Commit gives the file or directory at from the name to, only if nothing
 // is there: never replacing what is, even what appears there meanwhile.
-// It is how a written file gets its name, and how a file is moved or
-// renamed on one volume. It returns an error that is io/fs.ErrExist when
-// something is at to, model.ErrCrossDevice when to is on another volume,
-// and errors.ErrUnsupported when the volume has no way to do it.
+// It is how a file is moved or renamed on one volume. It returns an error
+// that is io/fs.ErrExist when something is at to, model.ErrCrossDevice
+// when to is on another volume, and errors.ErrUnsupported when the volume
+// has no way to do it.
 //
-// It uses the system's exclusive rename. On a volume without one it links
-// the file to the new name and unlinks the old, which also fails when the
-// name is taken. On a volume with neither, it takes the name first with an
-// empty file or directory, made only if nothing is there, checks that it
-// is still the empty one it made, and renames over it: the one window
-// where another program could lose a file is between that check and the
-// rename, and only a file it put at that name in that moment.
+// It uses the system's exclusive rename. On a volume without one, it
+// takes the name first with an empty file or directory, made only if
+// nothing is there, checks that it is still the empty one it made, and
+// renames over it: the one window where another program could lose a
+// file is between that check and the rename, and only a file it put at
+// that name in that moment. Each step moves from in one step, so a file
+// another program puts at from meanwhile is never taken for it.
 func (Disk) Commit(from, to string) error {
-	err := error(syscall.ENOTSUP)
-	if !noExclusive {
-		err = renameExclusive(from, to)
-	}
+	err := exclusive(from, to)
 	if err == nil || !unsupported(err) {
 		return classify("rename", from, to, err)
 	}
@@ -74,16 +71,42 @@ func (Disk) Commit(from, to string) error {
 	if lerr != nil {
 		return classify("lstat", from, "", lerr)
 	}
+	return commitOverPlaceholder(from, to, fi.IsDir())
+}
+
+// CommitTemp is Commit for a file bb wrote under a temporary name, which
+// no other program takes: on a volume without an exclusive rename it also
+// links the file to its name and unlinks the temporary one, which fails
+// when the name is taken. It is not for any other file: between the link
+// and the unlink, a file another program put at from would be unlinked.
+func (Disk) CommitTemp(tmp, to string) error {
+	err := exclusive(tmp, to)
+	if err == nil || !unsupported(err) {
+		return classify("rename", tmp, to, err)
+	}
+	fi, lerr := os.Lstat(tmp)
+	if lerr != nil {
+		return classify("lstat", tmp, "", lerr)
+	}
 	if !fi.IsDir() && fi.Mode()&iofs.ModeSymlink == 0 {
-		err = unix.Linkat(unix.AT_FDCWD, from, unix.AT_FDCWD, to, 0)
+		err = unix.Linkat(unix.AT_FDCWD, tmp, unix.AT_FDCWD, to, 0)
 		if err == nil {
-			return classify("unlink", from, "", unix.Unlink(from))
+			return classify("unlink", tmp, "", unix.Unlink(tmp))
 		}
 		if !unsupported(err) && !errors.Is(err, syscall.EPERM) {
-			return classify("link", from, to, err)
+			return classify("link", tmp, to, err)
 		}
 	}
-	return commitOverPlaceholder(from, to, fi.IsDir())
+	return commitOverPlaceholder(tmp, to, fi.IsDir())
+}
+
+// exclusive renames from to to only if nothing is there; ENOTSUP where
+// the volume, or a test, has no exclusive rename.
+func exclusive(from, to string) error {
+	if noExclusive {
+		return syscall.ENOTSUP
+	}
+	return renameExclusive(from, to)
 }
 
 // commitOverPlaceholder takes the name to with an empty file or directory,

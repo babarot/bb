@@ -320,8 +320,8 @@ func TestRemoveTreeDoesNotFollowASwap(t *testing.T) {
 	}
 }
 
-// Without an exclusive rename, Commit links then unlinks, which fails too
-// when the name is taken.
+// Without an exclusive rename, a temporary file is committed by a link
+// then an unlink, which fails too when the name is taken.
 func TestCommitByLink(t *testing.T) {
 	noExclusive = true
 	t.Cleanup(func() { noExclusive = false })
@@ -329,14 +329,14 @@ func TestCommitByLink(t *testing.T) {
 	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
 	write(t, a, "a")
 	write(t, b, "b")
-	if err := (Disk{}).Commit(a, b); !errors.Is(err, iofs.ErrExist) {
+	if err := (Disk{}).CommitTemp(a, b); !errors.Is(err, iofs.ErrExist) {
 		t.Fatalf("onto b: %v", err)
 	}
 	if read(t, a) != "a" || read(t, b) != "b" {
 		t.Fatal("a file was replaced")
 	}
 	c := filepath.Join(dir, "c")
-	if err := (Disk{}).Commit(a, c); err != nil {
+	if err := (Disk{}).CommitTemp(a, c); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(a); !errors.Is(err, iofs.ErrNotExist) || read(t, c) != "a" {
@@ -352,5 +352,27 @@ func TestCommitByLink(t *testing.T) {
 		if _, err := os.Lstat(filepath.Join(dir, "e")); err != nil {
 			t.Error("the directory is lost")
 		}
+	}
+}
+
+// Without an exclusive rename, any other file is committed over an empty
+// placeholder, never by a link: its inode moves in one step.
+func TestCommitWithoutExclusiveRename(t *testing.T) {
+	noExclusive = true
+	t.Cleanup(func() { noExclusive = false })
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	write(t, a, "a")
+	before, _ := (Disk{}).Identify(a)
+	if err := (Disk{}).Commit(a, b); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := (Disk{}).Identify(b)
+	if !before.Same(after) || read(t, b) != "a" {
+		t.Error("not moved as the same file")
+	}
+	write(t, a, "new")
+	if err := (Disk{}).Commit(a, b); !errors.Is(err, iofs.ErrExist) || read(t, b) != "a" {
+		t.Errorf("onto b: %v", err)
 	}
 }

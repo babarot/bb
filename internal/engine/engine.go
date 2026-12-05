@@ -45,8 +45,11 @@ type FS interface {
 	// Identify says what is at path, without following a link.
 	Identify(path string) (model.Identity, error)
 	// Commit gives from the name to only when nothing is there, checked
-	// in the same step; a file in the way is io/fs.ErrExist.
+	// in the same step; a file in the way is io/fs.ErrExist. CommitTemp
+	// does it for a file the job wrote under a temporary name, in more
+	// ways, which would not be safe for another file.
 	Commit(from, to string) error
+	CommitTemp(tmp, to string) error
 
 	// The writes of the jobs. Each fails with io/fs.ErrExist rather than
 	// replace what is there, and none removes more than one item.

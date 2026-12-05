@@ -77,6 +77,16 @@ func (d *disk) Commit(from, to string) error {
 	return err
 }
 
+func (d *disk) CommitTemp(from, to string) error {
+	if d.maybeDone != "" && filepath.Base(to) == d.maybeDone {
+		return d.Commit(from, to)
+	}
+	if d.crossDevice != "" && policy.Inside(d.crossDevice, from) != policy.Inside(d.crossDevice, to) {
+		return d.Commit(from, to)
+	}
+	return d.Disk.CommitTemp(from, to)
+}
+
 func (d *disk) Exchange(a, b string) error {
 	if d.beforeExchange != nil {
 		d.beforeExchange(a, b)
