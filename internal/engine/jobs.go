@@ -122,6 +122,10 @@ const (
 	StopJob
 )
 
+// isUnsure reports whether err ends the job at a step whose outcome is not
+// known.
+func isUnsure(err error) bool { return errors.As(err, new(errUnsure)) }
+
 // errStopped ends a job the user stopped.
 var errStopped = errors.New("stopped")
 
@@ -337,8 +341,20 @@ func (j *jobRun) run() {
 	for _, d := range j.dirs() {
 		holds = append(holds, e.Hold(d))
 	}
-	if vol, err := e.fs.Volume(spec.Dest); err == nil {
-		j.network = vol.Network
+	// A step may end without telling whether it took effect when a path
+	// it acts on is on a network volume: where it writes, or a source it
+	// takes away.
+	at := []string{spec.Dest}
+	if spec.Kind == JobMkdir {
+		at = []string{filepath.Dir(spec.Dest)}
+	}
+	if spec.Kind == JobMove || spec.Kind == JobDelete {
+		at = append(at, spec.Sources...)
+	}
+	for _, p := range at {
+		if vol, err := e.fs.Volume(p); err == nil && vol.Network {
+			j.network = true
+		}
 	}
 	j.plan()
 	end := JobDone
@@ -349,6 +365,9 @@ func (j *jobRun) run() {
 	case JobTrash:
 		items = nil
 		j.trash()
+		if j.ctx.Err() != nil {
+			end = JobStopped
+		}
 	}
 	for _, src := range items {
 		if j.ctx.Err() != nil {
@@ -455,7 +474,7 @@ func (j *jobRun) top(src string) error {
 		}
 		return j.unsure(err)
 	case JobDelete:
-		return j.remove(src, 0)
+		return j.remove(src)
 	}
 	dstDir, err := j.e.fs.RealPath(spec.Dest)
 	if err != nil {
@@ -538,9 +557,18 @@ func (j *jobRun) copy(src, dstDir string, done *[]copied, depth int) (bool, erro
 			}
 			whole, err := j.copyDir(src, dst, done, depth)
 			if made {
-				if res, err := fsys.CopyMeta(src, dst); err == nil {
-					j.warnings(res)
+				res, merr := fsys.CopyMeta(src, dst)
+				j.warnings(res)
+				if merr != nil || res.Lost {
+					// What the directory holds besides its files was
+					// not copied: a move keeps it.
+					whole = false
 				}
+			} else if done != nil && whole {
+				// Merged into a directory there, whose own attributes
+				// stay: a move keeps a source directory whose attributes
+				// hold content.
+				whole = j.keepsNoContent(src)
 			}
 			j.update(false, func(s *Job) { s.Items++ })
 			if whole && done != nil {
@@ -624,6 +652,11 @@ func (j *jobRun) writeFile(src, dst string, sid model.Identity, a Answer, dstWas
 	tmp, err := j.temp(src, filepath.Dir(dst), sid)
 	if err != nil {
 		return false, err
+	}
+	if j.ctx.Err() != nil {
+		// Stopped once it was written: it is not given its name.
+		j.discard(tmp)
+		return false, errStopped
 	}
 	switch {
 	case a == Overwrite:
@@ -739,13 +772,21 @@ func (j *jobRun) replace(tmp, dst string, dstWas model.Identity, source bool) (b
 		j.note("%s now has the new content; what it replaced was not the file you chose, and is kept as %s", dst, kept)
 		return true, nil
 	case !errors.Is(err, errors.ErrUnsupported):
+		// Not known whether they were swapped: tmp's name may hold the
+		// file that was at dst, so nothing is removed.
+		if uerr := j.unsure(err); isUnsure(uerr) {
+			return false, uerr
+		}
 		drop()
-		return false, j.unsure(err)
+		return false, err
 	}
 	// No exchange: move what is at dst out of the way, check it, then
 	// give tmp the name.
 	kept := j.oldName(dst)
 	if err := fsys.Commit(dst, kept); err != nil {
+		if uerr := j.unsure(err); isUnsure(uerr) {
+			return false, uerr
+		}
 		drop()
 		if errors.Is(err, fs.ErrNotExist) {
 			return false, fmt.Errorf("%s: gone since you chose to replace it", filepath.Base(dst))
@@ -759,11 +800,12 @@ func (j *jobRun) replace(tmp, dst string, dstWas model.Identity, source bool) (b
 		return false, fmt.Errorf("%s: changed since you chose to replace it; nothing was replaced", filepath.Base(dst))
 	}
 	if err := fsys.Commit(tmp, dst); err != nil {
-		drop()
-		j.putBack(kept, dst)
-		if uerr := j.unsure(err); errors.As(uerr, new(errUnsure)) {
+		if uerr := j.unsure(err); isUnsure(uerr) {
+			j.note("%s is kept as %s", dst, kept)
 			return false, uerr
 		}
+		drop()
+		j.putBack(kept, dst)
 		return false, fmt.Errorf("%s: %w", filepath.Base(dst), err)
 	}
 	if err := fsys.Remove(kept); err != nil {
@@ -908,6 +950,9 @@ func (j *jobRun) renameInto(src, dstDir string, depth int) error {
 					return err
 				}
 			}
+			if !j.keepsNoContent(src) {
+				return nil
+			}
 			if err := fsys.Rmdir(src); err != nil {
 				j.note("%s is kept: %v", src, err)
 			}
@@ -938,6 +983,22 @@ func (j *jobRun) renameInto(src, dstDir string, depth int) error {
 			return err
 		}
 	}
+}
+
+// keepsNoContent reports whether the source directory dir, its files
+// moved out of it, can be removed without losing an extended attribute
+// that holds content; it tells of it when not.
+func (j *jobRun) keepsNoContent(dir string) bool {
+	has, err := j.e.fs.ContentXattrs(dir)
+	if has {
+		if err != nil {
+			j.note("%s is kept: its extended attributes could not be read: %v", dir, err)
+		} else {
+			j.note("%s is kept: it has extended attributes that were not moved", dir)
+		}
+		return false
+	}
+	return true
 }
 
 // deleteCopied deletes the sources a move copied, deepest first, each only
@@ -971,40 +1032,18 @@ func (j *jobRun) deleteCopied(done []copied, keep []string) error {
 }
 
 // remove deletes path: a file or link, or a directory and what is in it,
-// one item at a time.
-func (j *jobRun) remove(path string, depth int) error {
-	if depth > maxDepth {
-		return fmt.Errorf("%s: deeper than %d directories", path, maxDepth)
-	}
+// one item at a time, never following a link out of it.
+func (j *jobRun) remove(path string) error {
 	if j.ctx.Err() != nil {
 		return errStopped
 	}
-	fsys := j.e.fs
-	id, err := fsys.Identify(path)
-	if err != nil {
-		return err
-	}
-	if !id.Exists {
-		return nil
-	}
 	j.update(false, func(s *Job) { s.Current = path })
-	if id.Kind == model.KindDir {
-		es, rerr := fsys.ReadDir(j.ctx, path)
-		if rerr != nil {
-			return rerr
-		}
-		for _, en := range es {
-			if err := j.remove(filepath.Join(path, en.Name), depth+1); err != nil {
-				return err
-			}
-		}
-		err = fsys.Rmdir(path)
-	} else {
-		err = fsys.Remove(path)
-	}
-	if err == nil {
-		j.e.log.Info("deleted", logging.KeyJob, j.state.ID, logging.KeyOp, "delete", logging.KeyPaths, path)
-		j.update(false, func(s *Job) { s.Items++; s.Bytes += id.Size })
+	err := j.e.fs.RemoveTree(j.ctx, path, func(p string, size int64) {
+		j.e.log.Info("deleted", logging.KeyJob, j.state.ID, logging.KeyOp, "delete", logging.KeyPaths, p)
+		j.update(false, func(s *Job) { s.Items++; s.Bytes += size })
+	})
+	if errors.Is(err, context.Canceled) {
+		return errStopped
 	}
 	return j.unsure(err)
 }

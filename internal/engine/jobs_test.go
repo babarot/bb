@@ -9,11 +9,14 @@ import (
 	iofs "io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/babarot/bb/internal/engine"
 	bbfs "github.com/babarot/bb/internal/fs"
@@ -44,6 +47,9 @@ type disk struct {
 	beforeExchange func(a, b string)
 	// failMkdir makes Mkdir of a path with this base fail.
 	failMkdir string
+	// exchangeMaybe makes an exchange swap the files, then fail without
+	// telling whether it took effect.
+	exchangeMaybe bool
 }
 
 func (d *disk) Volume(path string) (model.Volume, error) {
@@ -72,6 +78,12 @@ func (d *disk) Exchange(a, b string) error {
 	}
 	if d.noExchange {
 		return errors.ErrUnsupported
+	}
+	if d.exchangeMaybe {
+		if err := d.Disk.Exchange(a, b); err != nil {
+			return err
+		}
+		return &os.LinkError{Op: "exchange", Old: a, New: b, Err: model.ErrMaybeDone}
 	}
 	return d.Disk.Exchange(a, b)
 }
@@ -432,23 +444,38 @@ func TestUnknownOutcome(t *testing.T) {
 	}
 }
 
-// A stopped job removes what it was writing.
+// A job stopped while it copies removes what it was writing, and goes no
+// further.
 func TestStopRemovesTheTemporaryFile(t *testing.T) {
 	src, dst := dirs(t)
-	write(t, filepath.Join(src, "big"), strings.Repeat("x", 8<<20))
+	write(t, filepath.Join(src, "big"), strings.Repeat("x", 1<<20))
 	write(t, filepath.Join(src, "next"), "n")
-	e := engine.New(&disk{}, engine.Options{Run: "test"})
+	var stop func()
+	var tmps []string
+	d := &disk{afterCopy: func(_, tmp string) {
+		tmps = append(tmps, tmp)
+		stop()
+	}}
+	e := engine.New(d, engine.Options{Run: "test"})
 	t.Cleanup(e.Close)
-	id := e.Start(engine.JobSpec{Kind: engine.JobCopy, Sources: []string{filepath.Join(src, "big"), filepath.Join(src, "next")}, Dest: dst})
-	e.Stop(id)
+	var id uint64
+	stop = func() {
+		d.mu.Lock()
+		i := id
+		d.mu.Unlock()
+		e.Stop(i)
+	}
+	d.mu.Lock()
+	id = e.Start(engine.JobSpec{Kind: engine.JobCopy, Sources: []string{filepath.Join(src, "big"), filepath.Join(src, "next")}, Dest: dst})
+	d.mu.Unlock()
 	j := wait(t, e, id, nil)
-	if j.State != engine.JobStopped {
-		t.Fatalf("state %v", j.State)
+	if j.State != engine.JobStopped || len(tmps) != 1 {
+		t.Fatalf("state %v, written %v", j.State, tmps)
 	}
 	if l := left(t, dst); len(l) > 0 {
 		t.Errorf("left: %v", l)
 	}
-	if exists(filepath.Join(dst, "next")) {
+	if exists(filepath.Join(dst, "big")) || exists(filepath.Join(dst, "next")) {
 		t.Error("the job went on")
 	}
 	if e.Retry(id) != 0 {
@@ -654,6 +681,52 @@ func TestDeleteTellsADirectoryLeft(t *testing.T) {
 
 type rmdirFails struct{ *disk }
 
-func (r *rmdirFails) Rmdir(path string) error {
+func (r *rmdirFails) RemoveTree(ctx context.Context, path string, removed func(string, int64)) error {
 	return &os.PathError{Op: "rmdir", Path: path, Err: iofs.ErrExist}
+}
+
+// An exchange whose outcome is not known removes nothing: the temporary
+// name may hold the file that was at the destination.
+func TestUnknownExchangeRemovesNothing(t *testing.T) {
+	src, dst := dirs(t)
+	write(t, filepath.Join(src, "a"), "new")
+	write(t, filepath.Join(dst, "a"), "old")
+	j := run(t, &disk{network: true, exchangeMaybe: true}, engine.JobSpec{Kind: engine.JobCopy, Sources: []string{filepath.Join(src, "a")}, Dest: dst}, func(engine.Question) engine.Answer { return engine.Overwrite })
+	if j.State != engine.JobUnsure {
+		t.Fatalf("state %v", j.State)
+	}
+	var contents []string
+	es, _ := os.ReadDir(dst)
+	for _, e := range es {
+		contents = append(contents, read(t, filepath.Join(dst, e.Name())))
+	}
+	slices.Sort(contents)
+	if !slices.Equal(contents, []string{"new", "old"}) {
+		t.Errorf("the destination holds %q", contents)
+	}
+}
+
+// A move keeps a source directory whose extended attributes hold content,
+// when it merges into a directory there.
+func TestMoveKeepsADirectoryWithContentAttributes(t *testing.T) {
+	for _, cross := range []bool{false, true} {
+		src, dst := dirs(t)
+		write(t, filepath.Join(src, "d", "a"), "a")
+		write(t, filepath.Join(dst, "d", "b"), "b")
+		name := "user.bb.test"
+		if runtime.GOOS == "darwin" {
+			name = "org.example.bb"
+		}
+		if err := unix.Setxattr(filepath.Join(src, "d"), name, []byte("v"), 0); err != nil {
+			t.Skip("no extended attributes here:", err)
+		}
+		d := &disk{}
+		if cross {
+			d.crossDevice = src
+		}
+		j := run(t, d, engine.JobSpec{Kind: engine.JobMove, Sources: []string{filepath.Join(src, "d")}, Dest: dst}, nil)
+		if !exists(filepath.Join(src, "d")) || read(t, filepath.Join(dst, "d", "a")) != "a" || len(j.Notes) == 0 {
+			t.Errorf("across volumes %v: the source directory is gone, or not told of; notes %v, failed %s", cross, j.Notes, failed(j))
+		}
+	}
 }

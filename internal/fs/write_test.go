@@ -20,6 +20,9 @@ import (
 
 func write(t *testing.T, path, content string) {
 	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -151,15 +154,27 @@ func TestCopyFile(t *testing.T) {
 		t.Errorf("onto a file: %v", err)
 	}
 
+	// The write itself, as on a volume that does not clone.
+	noClone = true
+	t.Cleanup(func() { noClone = false })
+	written := filepath.Join(dir, ".written")
+	if _, err := (Disk{}).CopyFile(context.Background(), src, written, func(int64) {}); err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Stat(written); read(t, written) != "content" || fi.Mode().Perm() != 0o751 || !fi.ModTime().Equal(mt) {
+		t.Errorf("written: mode %v, time %v", fi.Mode(), fi.ModTime())
+	}
+	if hasXattr {
+		if v, err := getxattr(written, xattr); err != nil || string(v) != "v" {
+			t.Errorf("written xattr: %q, %v", v, err)
+		}
+	}
+
 	big := filepath.Join(dir, "big")
 	write(t, big, string(make([]byte, 3<<20)))
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := filepath.Join(dir, ".stopped")
 	_, err = Disk{}.CopyFile(ctx, big, stopped, func(int64) { cancel() })
-	if err == nil {
-		// A clone copies in one step, before it can be stopped.
-		return
-	}
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("stopped: %v", err)
 	}
@@ -241,5 +256,101 @@ func TestClassify(t *testing.T) {
 	}
 	if err := classify("open", "a", "", syscall.EACCES); !errors.Is(err, iofs.ErrPermission) {
 		t.Errorf("EACCES: %v", err)
+	}
+}
+
+// RemoveTree deletes a tree, and nothing a link in it points to.
+func TestRemoveTree(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(root, "outside")
+	write(t, outside, "keep")
+	d := filepath.Join(root, "d")
+	if err := os.MkdirAll(filepath.Join(d, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(d, "sub", "a"), "a")
+	if err := os.Symlink(root, filepath.Join(d, "up")); err != nil {
+		t.Fatal(err)
+	}
+	var removed []string
+	if err := (Disk{}).RemoveTree(context.Background(), d, func(p string, _ int64) { removed = append(removed, p) }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(d); !errors.Is(err, iofs.ErrNotExist) {
+		t.Error("the tree stays")
+	}
+	if read(t, outside) != "keep" || len(removed) != 4 {
+		t.Errorf("removed %v", removed)
+	}
+	if err := (Disk{}).RemoveTree(context.Background(), filepath.Join(root, "none"), func(string, int64) {}); err != nil {
+		t.Errorf("a path not there: %v", err)
+	}
+}
+
+// A directory swapped for a link to another while it is deleted is not
+// followed.
+func TestRemoveTreeDoesNotFollowASwap(t *testing.T) {
+	root := t.TempDir()
+	other := filepath.Join(root, "other")
+	write(t, filepath.Join(other, "precious"), "p")
+	d := filepath.Join(root, "d")
+	write(t, filepath.Join(d, "a", "x"), "x")
+	write(t, filepath.Join(d, "b", "y"), "y")
+	swapped := false
+	err := (Disk{}).RemoveTree(context.Background(), d, func(p string, _ int64) {
+		n := filepath.Base(p)
+		if swapped || filepath.Dir(p) != d || (n != "a" && n != "b") {
+			return
+		}
+		// Once one is gone, the other is swapped for a link to other.
+		swapped = true
+		next := filepath.Join(d, map[string]string{"a": "b", "b": "a"}[n])
+		if err := os.RemoveAll(next); err != nil {
+			t.Error(err)
+		}
+		if err := os.Symlink(other, next); err != nil {
+			t.Error(err)
+		}
+	})
+	if !swapped {
+		t.Fatal("not swapped")
+	}
+	if read(t, filepath.Join(other, "precious")) != "p" {
+		t.Errorf("a file outside the tree was deleted (%v)", err)
+	}
+}
+
+// Without an exclusive rename, Commit links then unlinks, which fails too
+// when the name is taken.
+func TestCommitByLink(t *testing.T) {
+	noExclusive = true
+	t.Cleanup(func() { noExclusive = false })
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	write(t, a, "a")
+	write(t, b, "b")
+	if err := (Disk{}).Commit(a, b); !errors.Is(err, iofs.ErrExist) {
+		t.Fatalf("onto b: %v", err)
+	}
+	if read(t, a) != "a" || read(t, b) != "b" {
+		t.Fatal("a file was replaced")
+	}
+	c := filepath.Join(dir, "c")
+	if err := (Disk{}).Commit(a, c); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(a); !errors.Is(err, iofs.ErrNotExist) || read(t, c) != "a" {
+		t.Error("not moved by a link")
+	}
+	// A directory takes an empty placeholder, and a link is renamed.
+	d := filepath.Join(dir, "d")
+	if err := os.Mkdir(d, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = (Disk{}).Commit(d, filepath.Join(dir, "e"))
+	if _, err := os.Lstat(d); err != nil {
+		if _, err := os.Lstat(filepath.Join(dir, "e")); err != nil {
+			t.Error("the directory is lost")
+		}
 	}
 }

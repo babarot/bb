@@ -521,5 +521,5 @@ func (m *Model) sayLeft(p *pane) {
 		return
 	}
 	m.leftSaid[p.path] = true
-	m.line.Say(m.now(), "files left by a stopped bb are marked: delete them if not needed")
+	m.line.Say(m.now(), "files left by a stopped bb are marked: delete them if not needed (on some volumes it may also leave an empty file or directory under a real name)")
 }

@@ -63,6 +63,12 @@ type FS interface {
 	// CopyMeta copies what describes src to dst, as a directory gets it
 	// once what is in it is written.
 	CopyMeta(src, dst string) (model.CopyResult, error)
+	// RemoveTree deletes path and what is in it, one item at a time,
+	// never following a link; removed is told of each item deleted.
+	RemoveTree(ctx context.Context, path string, removed func(path string, size int64)) error
+	// ContentXattrs reports whether path has an extended attribute that
+	// holds content; true with the error when they cannot be read.
+	ContentXattrs(path string) (bool, error)
 }
 
 // View is a place on screen that shows a directory, numbered by the

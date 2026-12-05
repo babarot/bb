@@ -63,7 +63,10 @@ func identityOf(fi iofs.FileInfo) model.Identity {
 // where another program could lose a file is between that check and the
 // rename, and only a file it put at that name in that moment.
 func (Disk) Commit(from, to string) error {
-	err := renameExclusive(from, to)
+	err := error(syscall.ENOTSUP)
+	if !noExclusive {
+		err = renameExclusive(from, to)
+	}
 	if err == nil || !unsupported(err) {
 		return classify("rename", from, to, err)
 	}
@@ -202,12 +205,14 @@ func (Disk) CopyFile(ctx context.Context, src, tmp string, progress func(int64))
 	if err != nil {
 		return res, classify("lstat", src, "", err)
 	}
-	if cloned, err := clone(src, tmp); cloned {
-		if err != nil {
-			return res, err
+	if !noClone {
+		if cloned, err := clone(src, tmp); cloned {
+			if err != nil {
+				return res, err
+			}
+			progress(fi.Size())
+			return res, nil
 		}
-		progress(fi.Size())
-		return res, nil
 	}
 	in, err := os.OpenFile(src, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
@@ -222,7 +227,9 @@ func (Disk) CopyFile(ctx context.Context, src, tmp string, progress func(int64))
 	defer func() {
 		if !ok {
 			out.Close()
-			_ = unix.Unlink(tmp)
+			if uerr := unix.Unlink(tmp); uerr != nil {
+				err = fmt.Errorf("%w; %s was left: %w", err, tmp, uerr)
+			}
 		}
 	}()
 	buf := make([]byte, 1<<20)
@@ -255,6 +262,14 @@ func (Disk) CopyFile(ctx context.Context, src, tmp string, progress func(int64))
 	return res, nil
 }
 
+// noExclusive makes Commit take the way of a volume without an exclusive
+// rename, for the tests.
+var noExclusive = false
+
+// noClone makes CopyFile write every copy, for the tests to run the
+// write on a volume that clones.
+var noClone = false
+
 // CopyMeta copies the extended attributes, mode and modification time of
 // src to dst, as a directory gets them once what is in it is written: a
 // mode that took writing away first would stop it.
@@ -273,7 +288,10 @@ func copyMeta(src, dst string, fi iofs.FileInfo) CopyResult {
 	var res CopyResult
 	names, err := listxattr(src)
 	if err != nil {
+		// What they hold is not known to be copied: a move keeps the
+		// source.
 		warn(&res, "extended attributes of %s not read: %v", filepath.Base(src), err)
+		res.Lost = true
 	}
 	for _, n := range names {
 		v, err := getxattr(src, n)
