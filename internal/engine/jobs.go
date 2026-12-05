@@ -158,6 +158,8 @@ type jobRun struct {
 	// lost are the sources whose content could not all be copied: a move
 	// keeps them.
 	lost []string
+	// wrote is the name writeFile last gave a file.
+	wrote string
 }
 
 // Start runs spec in the background and returns its ID. Its events come
@@ -508,6 +510,8 @@ type copied struct {
 	path string
 	was  model.Identity
 	dir  bool
+	// dst is where it was written.
+	dst string
 }
 
 // copy copies src into the directory dstDir, deciding each step from what
@@ -568,11 +572,11 @@ func (j *jobRun) copy(src, dstDir string, done *[]copied, depth int) (bool, erro
 				// Merged into a directory there, whose own attributes
 				// stay: a move keeps a source directory whose attributes
 				// hold content.
-				whole = j.keepsNoContent(src)
+				whole = j.keepsNoContent(src, dst)
 			}
 			j.update(false, func(s *Job) { s.Items++ })
 			if whole && done != nil {
-				*done = append(*done, copied{path: src, was: sid, dir: true})
+				*done = append(*done, copied{path: src, was: sid, dir: true, dst: dst})
 			}
 			return whole, err
 		case step == policy.Ask:
@@ -582,7 +586,7 @@ func (j *jobRun) copy(src, dstDir string, done *[]copied, depth int) (bool, erro
 			}
 			whole, err := j.writeFile(src, dst, sid, a, did)
 			if whole && done != nil {
-				*done = append(*done, copied{path: src, was: sid})
+				*done = append(*done, copied{path: src, was: sid, dst: j.wrote})
 			}
 			return whole, err
 		default:
@@ -591,7 +595,7 @@ func (j *jobRun) copy(src, dstDir string, done *[]copied, depth int) (bool, erro
 				continue
 			}
 			if whole && done != nil {
-				*done = append(*done, copied{path: src, was: sid})
+				*done = append(*done, copied{path: src, was: sid, dst: j.wrote})
 			}
 			return whole, err
 		}
@@ -632,6 +636,7 @@ func (j *jobRun) writeFile(src, dst string, sid model.Identity, a Answer, dstWas
 		return false, nil
 	}
 	fsys := j.e.fs
+	j.wrote = dst
 	if sid.Kind == model.KindSymlink && a != Overwrite && !dstWas.Exists {
 		// A link is made at its name at once, which fails when the name
 		// is taken: no temporary name is needed.
@@ -664,7 +669,8 @@ func (j *jobRun) writeFile(src, dst string, sid model.Identity, a Answer, dstWas
 	case dstWas.Exists:
 		// Kept beside the file there, under the first free name.
 		for i := 2; i < 1000; i++ {
-			err := fsys.Commit(tmp, filepath.Join(filepath.Dir(dst), besideName(filepath.Base(dst), i)))
+			j.wrote = filepath.Join(filepath.Dir(dst), besideName(filepath.Base(dst), i))
+			err := fsys.Commit(tmp, j.wrote)
 			if !errors.Is(err, fs.ErrExist) {
 				return j.committed(tmp, err)
 			}
@@ -950,7 +956,7 @@ func (j *jobRun) renameInto(src, dstDir string, depth int) error {
 					return err
 				}
 			}
-			if !j.keepsNoContent(src) {
+			if !j.keepsNoContent(src, dst) {
 				return nil
 			}
 			if err := fsys.Rmdir(src); err != nil {
@@ -985,25 +991,30 @@ func (j *jobRun) renameInto(src, dstDir string, depth int) error {
 	}
 }
 
-// keepsNoContent reports whether the source directory dir, its files
-// moved out of it, can be removed without losing an extended attribute
-// that holds content; it tells of it when not.
-func (j *jobRun) keepsNoContent(dir string) bool {
-	has, err := j.e.fs.ContentXattrs(dir)
-	if has {
-		if err != nil {
-			j.note("%s is kept: its extended attributes could not be read: %v", dir, err)
-		} else {
-			j.note("%s is kept: it has extended attributes that were not moved", dir)
-		}
-		return false
+// keepsNoContent reports whether the source dir, its files moved out of
+// it, can be removed without losing an extended attribute that holds
+// content: whether all of those are on dst, where it went. It tells of it
+// when not.
+func (j *jobRun) keepsNoContent(dir, dst string) bool {
+	kept, err := j.e.fs.XattrsKept(dir, dst)
+	switch {
+	case err != nil:
+		j.note("%s is kept: its extended attributes could not be read: %v", dir, err)
+	case !kept:
+		j.note("%s is kept: it has extended attributes that were not moved", dir)
 	}
-	return true
+	return kept && err == nil
 }
 
 // deleteCopied deletes the sources a move copied, deepest first, each only
 // if it is still as it was when copied: a file written to meanwhile, as a
-// download, stays. keep are sources not to delete.
+// download, stays, as does one whose extended attributes changed since.
+// keep are sources not to delete.
+//
+// A file is first moved to a name only this run makes, never over a file,
+// and checked there: a file put at its name by another program between
+// the check and the deletion would otherwise be deleted unseen. One that
+// is not the file copied goes back to its name.
 func (j *jobRun) deleteCopied(done []copied, keep []string) error {
 	fsys := j.e.fs
 	for _, c := range done {
@@ -1011,20 +1022,45 @@ func (j *jobRun) deleteCopied(done []copied, keep []string) error {
 			continue
 		}
 		if c.dir {
+			if !j.keepsNoContent(c.path, c.dst) {
+				continue
+			}
 			if err := fsys.Rmdir(c.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				if uerr := j.unsure(err); isUnsure(uerr) {
+					return uerr
+				}
 				j.note("%s is kept: %v", c.path, err)
 			}
 			continue
 		}
-		now, err := fsys.Identify(c.path)
-		if err != nil || !c.was.Unchanged(now) {
+		if now, err := fsys.Identify(c.path); err != nil || !c.was.Unchanged(now) {
 			j.note("%s is kept: it changed while it was copied", c.path)
 			continue
 		}
-		if err := fsys.Remove(c.path); err != nil {
-			if uerr := j.unsure(err); errors.As(uerr, new(errUnsure)) {
+		aside := j.oldName(c.path)
+		if err := fsys.Commit(c.path, aside); err != nil {
+			if uerr := j.unsure(err); isUnsure(uerr) {
 				return uerr
 			}
+			j.note("%s is kept: %v", c.path, err)
+			continue
+		}
+		moved, err := fsys.Identify(aside)
+		if err != nil || !c.was.Unchanged(moved) {
+			j.putBack(aside, c.path)
+			j.note("%s is kept: it changed while it was copied", c.path)
+			continue
+		}
+		if kept, err := fsys.XattrsKept(aside, c.dst); err != nil || !kept {
+			j.putBack(aside, c.path)
+			j.note("%s is kept: its extended attributes changed while it was copied", c.path)
+			continue
+		}
+		if err := fsys.Remove(aside); err != nil {
+			if uerr := j.unsure(err); isUnsure(uerr) {
+				return uerr
+			}
+			j.putBack(aside, c.path)
 			j.note("%s is kept: %v", c.path, err)
 		}
 	}

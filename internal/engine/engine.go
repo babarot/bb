@@ -66,9 +66,10 @@ type FS interface {
 	// RemoveTree deletes path and what is in it, one item at a time,
 	// never following a link; removed is told of each item deleted.
 	RemoveTree(ctx context.Context, path string, removed func(path string, size int64)) error
-	// ContentXattrs reports whether path has an extended attribute that
-	// holds content; true with the error when they cannot be read.
-	ContentXattrs(path string) (bool, error)
+	// XattrsKept reports whether every extended attribute of src that
+	// holds content is on dst with the same value; false with the error
+	// when they cannot be read.
+	XattrsKept(src, dst string) (bool, error)
 }
 
 // View is a place on screen that shows a directory, numbered by the

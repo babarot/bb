@@ -3,6 +3,7 @@
 package fs
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -86,19 +87,27 @@ func removeAt(ctx context.Context, dfd int, name, path string, removed func(stri
 	return nil
 }
 
-// ContentXattrs reports whether the file or directory at path has an
-// extended attribute that holds content, one the system does not keep
-// for itself: a move that would leave it behind keeps the source. When
-// they cannot be read, it reports true with the error.
-func (Disk) ContentXattrs(path string) (bool, error) {
-	names, err := listxattr(path)
+// XattrsKept reports whether every extended attribute of src that holds
+// content, one the system does not keep for itself, is on dst with the
+// same value: when not, a move that would take src away keeps it. When
+// they cannot be read, it reports false with the error.
+func (Disk) XattrsKept(src, dst string) (bool, error) {
+	names, err := listxattr(src)
 	if err != nil {
-		return true, classify("listxattr", path, "", err)
+		return false, classify("listxattr", src, "", err)
 	}
 	for _, n := range names {
-		if !systemXattr(n) {
-			return true, nil
+		if systemXattr(n) {
+			continue
+		}
+		a, err := getxattr(src, n)
+		if err != nil {
+			return false, classify("getxattr", src, "", err)
+		}
+		b, err := getxattr(dst, n)
+		if err != nil || !bytes.Equal(a, b) {
+			return false, nil
 		}
 	}
-	return false, nil
+	return true, nil
 }

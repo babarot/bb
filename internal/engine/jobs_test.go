@@ -35,7 +35,7 @@ type disk struct {
 	noExchange bool
 	// network is a network volume.
 	network bool
-	// crossDevice makes a rename of a path under it fail as across
+	// crossDevice makes a rename into or out of it fail as across
 	// volumes.
 	crossDevice string
 	// maybeDone makes a commit to a name with this base fail without
@@ -47,6 +47,8 @@ type disk struct {
 	beforeExchange func(a, b string)
 	// failMkdir makes Mkdir of a path with this base fail.
 	failMkdir string
+	// beforeCommit runs before a commit.
+	beforeCommit func(from, to string)
 	// exchangeMaybe makes an exchange swap the files, then fail without
 	// telling whether it took effect.
 	exchangeMaybe bool
@@ -62,7 +64,10 @@ func (d *disk) Commit(from, to string) error {
 	d.mu.Lock()
 	cross, maybe := d.crossDevice, d.maybeDone
 	d.mu.Unlock()
-	if cross != "" && policy.Inside(cross, from) {
+	if d.beforeCommit != nil {
+		d.beforeCommit(from, to)
+	}
+	if cross != "" && policy.Inside(cross, from) != policy.Inside(cross, to) {
 		return &os.LinkError{Op: "rename", Old: from, New: to, Err: model.ErrCrossDevice}
 	}
 	err := d.Disk.Commit(from, to)
@@ -728,5 +733,44 @@ func TestMoveKeepsADirectoryWithContentAttributes(t *testing.T) {
 		if !exists(filepath.Join(src, "d")) || read(t, filepath.Join(dst, "d", "a")) != "a" || len(j.Notes) == 0 {
 			t.Errorf("across volumes %v: the source directory is gone, or not told of; notes %v, failed %s", cross, j.Notes, failed(j))
 		}
+	}
+}
+
+// A file put at a source's name between its check and its deletion, after
+// a move across volumes, is not deleted; nor is a source whose extended
+// attributes changed after it was copied.
+func TestMoveAcrossVolumesDeletesOnlyWhatWasCopied(t *testing.T) {
+	src, dst := dirs(t)
+	write(t, filepath.Join(src, "a"), "a")
+	write(t, filepath.Join(src, "b"), "b")
+	name := "user.bb.test"
+	if runtime.GOOS == "darwin" {
+		name = "org.example.bb"
+	}
+	d := &disk{crossDevice: src}
+	xattrs := true
+	d.afterCopy = func(s, _ string) {
+		if filepath.Base(s) == "b" {
+			xattrs = unix.Setxattr(s, name, []byte("added"), 0) == nil
+		}
+	}
+	d.beforeCommit = func(from, to string) {
+		if filepath.Base(from) == "a" && strings.HasPrefix(filepath.Base(to), engine.OldPrefix) {
+			// Another program saves a anew, just before it goes aside.
+			write(t, from+".x", "theirs")
+			if err := os.Rename(from+".x", from); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	j := run(t, d, engine.JobSpec{Kind: engine.JobMove, Sources: []string{filepath.Join(src, "a"), filepath.Join(src, "b")}, Dest: dst}, nil)
+	if read(t, filepath.Join(src, "a")) != "theirs" || read(t, filepath.Join(dst, "a")) != "a" {
+		t.Errorf("the file put at a is lost; notes %v", j.Notes)
+	}
+	if xattrs && !exists(filepath.Join(src, "b")) {
+		t.Errorf("b went with an attribute not copied; notes %v", j.Notes)
+	}
+	if l := left(t, src); len(l) > 0 {
+		t.Errorf("left: %v", l)
 	}
 }

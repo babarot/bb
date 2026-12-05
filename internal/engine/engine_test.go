@@ -845,7 +845,7 @@ func (f *fakeFS) CopyMeta(string, string) (model.CopyResult, error) {
 func (f *fakeFS) RemoveTree(context.Context, string, func(string, int64)) error {
 	return errors.ErrUnsupported
 }
-func (f *fakeFS) ContentXattrs(string) (bool, error) { return false, nil }
+func (f *fakeFS) XattrsKept(string, string) (bool, error) { return true, nil }
 func (f *fakeFS) CopyFile(context.Context, string, string, func(int64)) (model.CopyResult, error) {
 	return model.CopyResult{}, errors.ErrUnsupported
 }
