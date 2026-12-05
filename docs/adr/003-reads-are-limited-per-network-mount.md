@@ -12,7 +12,7 @@ Reads run away from the screen ([ADR-001](001-only-the-engine-touches-the-disk.m
 
 - Reads are limited per kind of volume: local disks and network volumes have separate limits, so a slow share never makes a local read wait.
 - Each network mount point has a limit of its own. A read stuck on a mount that stopped answering holds only that mount's places.
-- Within a limit, the reads the user asked for go first, then those of rows on the screen, then the rest.
+- Within a limit, the reads the user asked for (opening a directory, reloading it) go before polls.
 - The limits are constants, not settings: no reason has been found for users to tune them.
 - The limits are on the reads of directories that panes show. The preview's and the viewer's reads of a file are not limited; they are canceled when the cursor leaves the file, and only the latest is shown ([ADR-002](002-only-the-latest-read-of-a-pane-is-shown.md)).
 

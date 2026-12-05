@@ -14,7 +14,6 @@ On a macOS SMB share with 5,000 entries, a first read took 4.5 seconds with `get
 
 - On Linux, opening a directory on a network volume ([ADR-004](004-the-volume-of-a-path-comes-from-the-mount-table.md)) sends its names and kinds first, then the full listing. macOS does not, since its bulk read takes no longer than names alone.
 - Names come first only for the first listing of an open, never for a reload or a poll.
-- Cells not yet read show a still mark, not a spinner.
 - A read that fails after its names have been shown goes back to where the user came from, as if the directory could not be entered.
 - A file opened from a row whose size is not yet known is read again once its size arrives.
 

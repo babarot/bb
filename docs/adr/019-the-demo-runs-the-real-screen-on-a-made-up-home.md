@@ -15,7 +15,6 @@ The README shows bb in a recording. A recording made on a real home directory sh
 - bb itself has no flag or switch for the demo; everything made up lives under `demo/`.
 - The demo's file system answers only what the engine asks, and does not embed the real one, so a new method the engine needs fails to build the demo until the demo answers it.
 - The temporary directory is removed when the demo ends.
-- `vhs demo/demo.tape` makes the recording.
 
 ## Alternatives
 

@@ -8,7 +8,7 @@ Accepted
 
 [ADR-005](005-a-write-never-replaces-what-was-not-chosen.md) gives a file its name only by an exclusive rename. Some file systems have none, and some have no hard links either; network shares were expected to be among them. Refusing to rename or move there would leave bb unable to rename or move anything on such a share, and shares are what bb is for.
 
-On a macOS SMB share it was measured that the exclusive rename works, that renaming over an empty file works, that renaming a directory over an empty one is refused, and that swapping two files is not supported.
+On a macOS SMB share it was measured that the exclusive rename works, that renaming over an empty file works, and that swapping two files is not supported.
 
 ## Decision
 
@@ -26,5 +26,5 @@ On a macOS SMB share it was measured that the exclusive rename works, that renam
 
 ## Consequences
 
-- Where renaming over an empty directory is refused, as on APFS and SMB shares, a directory cannot be moved this way, and the move fails with the empty directory removed.
+- Where a volume refuses to rename a directory over an empty one, a directory cannot be moved this way, and the move fails with the empty directory removed.
 - A crash between taking the name and renaming leaves an empty file or directory at the real name ([ADR-008](008-an-unknown-outcome-is-reported-not-cleaned-up.md)).

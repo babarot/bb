@@ -15,7 +15,6 @@ Each popup reading its own keys also leads to popups that disagree on what esc, 
 - One popup is open at a time. A question from a job waits while another popup is open or a search is being typed, and the job shows that it is waiting.
 - Closing a question without an answer leaves the job waiting for it; the question can be opened again.
 - A popup declares the parts it holds (a text box, a list to choose from, a body to read), and one layer reads keys and the mouse for every popup in the same way. A popup reads no key itself.
-- A popup keeps the place it opened at while it is open, and is placed again only on a resize.
 
 [popup.go](../../internal/tui/popup.go) holds the layer, and [search_test.go](../../internal/tui/search_test.go) a question that waits for a search.
 

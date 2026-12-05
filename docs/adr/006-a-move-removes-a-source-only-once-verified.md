@@ -10,8 +10,8 @@ A move to another volume is a copy followed by a removal. A file can be written 
 
 ## Decision
 
-- A move copies and removes only when the rename returns `EXDEV`. Any other error fails the move.
-- Across volumes, a source is removed only after all of its top-level item (the file or directory the user marked) is committed at the destination ([ADR-005](005-a-write-never-replaces-what-was-not-chosen.md)), so that a stop or a failure leaves the source whole.
+- A move copies and removes only when the source and the destination are on different devices, or the rename returns `EXDEV`. Any other error fails the move.
+- Across volumes, a source is removed only after all of its top-level item (the file or directory the user marked) has been copied ([ADR-005](005-a-write-never-replaces-what-was-not-chosen.md)), so that a stop or a failure leaves the source whole. Files that were skipped stay at the source, and so do the directories that hold them.
 - On one volume, a directory moved onto a directory of the same name is merged by renaming its entries one at a time. A stop or a failure leaves some entries moved and the rest at the source; each entry is whole in one place or the other.
 - Each source file is first moved aside, exclusively, to `.bb-old-<run>-<n>`. Then it is compared with what was copied (size, modification time, inode), and its extended attributes that hold content must be at the destination with the same values. Only then is it removed. When anything differs, it goes back to its name, or the user is told the name it is under.
 - A directory is never removed as a tree. Only the files copied are removed, one at a time, and a directory is removed with `rmdir` only when it is empty and its own extended attributes that hold content are at the destination. A directory left with files is kept and named.

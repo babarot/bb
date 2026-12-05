@@ -10,8 +10,8 @@ bb works with one key per operation: copying and moving between the panes is wha
 
 ## Decision
 
-- Only writes that cannot be undone ask first: overwriting and deleting for good. Copying, moving, renaming, making a directory and trashing do not ask.
-- Writes that cannot be undone are not done by the mouse. A click on their question tells which key to press, and only that key answers; enter does not delete for good.
+- Only writes that cannot be undone ask first: overwriting and deleting for good. Other writes do not ask.
+- Writes that cannot be undone are not done by the mouse. A click does not answer their question; only its key does, and enter does not delete for good.
 - While files are marked, an operation acts on the marked files or is refused with the reason. It never acts on the file under the cursor alone.
 - Once an operation is confirmed, its files are unmarked, whatever its outcome.
 

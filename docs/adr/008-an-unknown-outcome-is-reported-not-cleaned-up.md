@@ -17,7 +17,7 @@ A copy also takes long and passes through many states, so a job resumed after bb
 - Removing a file already verified (an overwritten destination that matched what the user saw) that fails, or whose outcome is not known, is told with the name the file may still be under, and the job goes on: only that file is affected, and it was meant to go.
 - A job the user stops ends at the next step boundary and removes its temporary file; a commit already started is waited for. A file written to its temporary name and not yet committed is removed. A stopped job is not tried again.
 - Retrying a failed job runs only its failed steps, and decides each again from the files as they are now.
-- Jobs are not resumed at the next start. Temporary and set-aside names (`.bb-tmp-`, `.bb-old-`) left by another run are marked in the listing as left by bb, and the user decides what to do with them. Those of the running bb are hidden.
+- Jobs are not resumed at the next start. Temporary and set-aside names (`.bb-tmp-`, `.bb-old-`) left by another run are marked in the listing as left by bb, and the user decides what to do with them. The temporary files the running bb is writing are hidden.
 - Quitting while jobs run asks first. On quit, bb waits a bounded time for jobs to stop and remove their temporary files.
 
 [jobs_test.go](../../internal/engine/jobs_test.go) holds these rules, including a swap whose outcome is not known, which removes nothing.
