@@ -61,12 +61,13 @@ type layer struct {
 // process, and the packages allowed to use each: running other programs
 // belongs to the package that runs the trash command, the actions and the
 // editor, and the system calls to the package that reads the disk, and to
-// that one for stopping a command with what it started.
+// that one for stopping a command with what it started, and to the demo
+// for removing its files when its terminal is closed.
 var reach = map[string][]string{
 	"net":      {},
 	"net/http": {},
 	"os/exec":  {"internal/command"},
-	"syscall":  {"internal/command", "internal/fs"},
+	"syscall":  {"demo", "internal/command", "internal/fs"},
 }
 
 const module = "github.com/babarot/bb"

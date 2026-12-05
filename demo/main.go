@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/babarot/bb/demo/internal/recording"
@@ -43,7 +45,11 @@ func run() error {
 	fsys := recording.FS{Root: root, Now: now}
 	eng := engine.New(fsys, engine.Options{Log: log, Trash: fsys.Trash})
 	defer eng.Close()
-	return tui.Run(context.Background(), eng, keymap.Default(), log, tui.Settings{
+	// A closed terminal ends the screen as q does, so that the directory
+	// is removed.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGHUP)
+	defer stop()
+	return tui.Run(ctx, eng, keymap.Default(), log, tui.Settings{
 		Dir:      recording.Home + "/src/garden",
 		Home:     recording.Home,
 		Trash:    []string{"trash"},

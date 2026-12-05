@@ -30,14 +30,17 @@ type FS struct {
 	Now func() time.Time
 }
 
+// real is where path is on the disk: always under Root, whatever path
+// holds; anything outside the made-up home is under Root/.outside, where
+// nothing is.
 func (f FS) real(path string) string {
+	path = filepath.Clean("/" + path)
 	if path == Home {
 		return f.Root
 	}
 	if rest, ok := strings.CutPrefix(path, Home+"/"); ok {
 		return filepath.Join(f.Root, rest)
 	}
-	// Anything outside the made-up home is not there.
 	return filepath.Join(f.Root, ".outside", path)
 }
 
