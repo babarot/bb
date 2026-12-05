@@ -74,17 +74,17 @@ name = "window"
 every = "24h"
 `
 
-const memo = `# 買い物メモ
+const memo = `# Shopping list
 
-- 培養土 14L
-- 鉢底ネット
-- じょうろの替えのハス口
+- potting soil, 14 L
+- mesh for the bottom of the pots
+- a new rose for the watering can
 `
 
 var files = []file{
 	{path: "Documents/", age: 30 * 24 * time.Hour},
-	{path: "Documents/2026-確定申告.pdf", data: "%PDF-1.7\n" + strings.Repeat("0", 180_000), age: 200 * 24 * time.Hour},
-	{path: "Documents/買い物メモ.md", data: memo, age: 3 * time.Hour},
+	{path: "Documents/tax-return-2026.pdf", data: "%PDF-1.7\n" + strings.Repeat("0", 180_000), age: 200 * 24 * time.Hour},
+	{path: "Documents/shopping-list.md", data: memo, age: 3 * time.Hour},
 	{path: "Documents/notes.txt", data: "the pump needs a new seal before winter\n", age: 9 * 24 * time.Hour},
 	{path: "Downloads/", age: 2 * time.Hour},
 	{path: "Downloads/seeds-catalog.pdf", data: "%PDF-1.7\n" + strings.Repeat("1", 2_400_000), age: 2 * time.Hour},

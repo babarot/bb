@@ -47,7 +47,7 @@ Sleep 1.5s
 Backspace
 Sleep 500ms
 
-# Japanese names, shown composed (NFC) whatever the disk holds.
+# Another directory.
 Type "k"
 Sleep 300ms
 Type "k"
