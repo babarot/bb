@@ -75,6 +75,7 @@ The keys of each action, by the action's name: a key, a list of keys, or [] to l
 | `palette` | `ctrl+p` | commands |
 | `preview` | `v` | preview |
 | `drives` | `L` | drives |
+| `jobs` | `J` | jobs |
 
 ### Moving, everywhere
 
@@ -128,6 +129,12 @@ The keys of each action, by the action's name: a key, a list of keys, or [] to l
 | `overwrite` | `o` | overwrite |
 | `skip` | `s` | skip |
 | `keep_both` | `r` | keep both |
+
+### In the list of jobs
+
+| Action | Keys | Does |
+|---|---|---|
+| `stop_job` | `x` | stop |
 
 ### In a text box
 

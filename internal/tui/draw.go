@@ -305,8 +305,11 @@ func (m *Model) drawRow(p *pane, active bool, i int, c columns, w int) line {
 	if r.Kind == model.KindDir {
 		shown += "/"
 	}
-	if r.gone {
-		const tag = " (gone)"
+	if r.gone || r.left {
+		tag := " (gone)"
+		if r.left {
+			tag = " (left by bb)"
+		}
 		n := ansi.Truncate(shown, max(c.name-len(tag), 1), "…")
 		l.add(on(m.st.dim), n)
 		l.add(on(m.st.failure), tag)
@@ -541,8 +544,8 @@ func (m *Model) status() string {
 	return l.fill(m.st.base, m.width)
 }
 
-// activities is the work in progress the status line shows: none yet.
-func (m *Model) activities() []string { return nil }
+// activities is the work in progress the status line shows: the jobs.
+func (m *Model) activities() []string { return m.jobActivities() }
 
 // line is a line being drawn: styled runs, and how many cells they take.
 type line struct {

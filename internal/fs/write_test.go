@@ -1,0 +1,245 @@
+//go:build darwin || linux
+
+package fs
+
+import (
+	"context"
+	"errors"
+	iofs "io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"syscall"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/babarot/bb/internal/model"
+)
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// Commit gives a file or a directory a free name, and never one taken.
+func TestCommitNeverReplaces(t *testing.T) {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	write(t, a, "a")
+	write(t, b, "b")
+	if err := (Disk{}).Commit(a, b); !errors.Is(err, iofs.ErrExist) {
+		t.Fatalf("onto b: %v", err)
+	}
+	if read(t, b) != "b" || read(t, a) != "a" {
+		t.Fatal("a file was replaced")
+	}
+	d, e := filepath.Join(dir, "d"), filepath.Join(dir, "e")
+	if err := os.MkdirAll(filepath.Join(d, "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(e, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Disk{}).Commit(d, e); !errors.Is(err, iofs.ErrExist) {
+		t.Fatalf("a directory onto an empty one: %v", err)
+	}
+	if err := (Disk{}).Commit(d, filepath.Join(dir, "f")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "f", "x")); err != nil {
+		t.Error(err)
+	}
+}
+
+// On a volume with neither an exclusive rename nor links, the name is
+// taken with an empty file or directory first, and renamed over.
+func TestCommitOverPlaceholder(t *testing.T) {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	write(t, a, "a")
+	if err := commitOverPlaceholder(a, b, false); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, b) != "a" {
+		t.Error("b is not a")
+	}
+	write(t, a, "new")
+	if err := commitOverPlaceholder(a, b, false); !errors.Is(err, iofs.ErrExist) {
+		t.Fatalf("onto b: %v", err)
+	}
+	if read(t, b) != "a" || read(t, a) != "new" {
+		t.Error("a file was replaced")
+	}
+	d := filepath.Join(dir, "d")
+	if err := os.Mkdir(d, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	err := commitOverPlaceholder(d, filepath.Join(dir, "e"), true)
+	// A rename onto an empty directory is refused by some volumes, APFS
+	// among them; the placeholder is taken away then.
+	if err != nil {
+		if _, serr := os.Stat(filepath.Join(dir, "e")); !errors.Is(serr, iofs.ErrNotExist) {
+			t.Errorf("the placeholder stays after %v", err)
+		}
+	}
+}
+
+// Exchange swaps two files in one step.
+func TestExchange(t *testing.T) {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	write(t, a, "a")
+	write(t, b, "b")
+	if err := (Disk{}).Exchange(a, b); err != nil {
+		if errors.Is(err, errors.ErrUnsupported) {
+			t.Skip(err)
+		}
+		t.Fatal(err)
+	}
+	if read(t, a) != "b" || read(t, b) != "a" {
+		t.Error("not swapped")
+	}
+}
+
+// A copy holds the content, the mode, the time and the extended
+// attributes; it fails onto a file that is there, and when stopped it
+// leaves nothing.
+func TestCopyFile(t *testing.T) {
+	dir := t.TempDir()
+	src, tmp := filepath.Join(dir, "src"), filepath.Join(dir, ".tmp")
+	write(t, src, "content")
+	if err := os.Chmod(src, 0o751); err != nil {
+		t.Fatal(err)
+	}
+	mt := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := os.Chtimes(src, mt, mt); err != nil {
+		t.Fatal(err)
+	}
+	xattr := "user.bb.test"
+	if runtime.GOOS == "darwin" {
+		xattr = "org.example.bb"
+	}
+	hasXattr := unix.Setxattr(src, xattr, []byte("v"), 0) == nil
+	var n int64
+	res, err := Disk{}.CopyFile(context.Background(), src, tmp, func(d int64) { n += d })
+	if err != nil {
+		t.Fatal(err)
+	}
+	fi, _ := os.Stat(tmp)
+	if read(t, tmp) != "content" || n != 7 || fi.Mode().Perm() != 0o751 || !fi.ModTime().Equal(mt) {
+		t.Errorf("copy: %q, %d bytes told, mode %v, time %v, warnings %v", read(t, tmp), n, fi.Mode(), fi.ModTime(), res.Warnings)
+	}
+	if hasXattr {
+		if v, err := getxattr(tmp, xattr); err != nil || string(v) != "v" {
+			t.Errorf("xattr: %q, %v", v, err)
+		}
+	}
+	if _, err := (Disk{}).CopyFile(context.Background(), src, tmp, func(int64) {}); !errors.Is(err, iofs.ErrExist) {
+		t.Errorf("onto a file: %v", err)
+	}
+
+	big := filepath.Join(dir, "big")
+	write(t, big, string(make([]byte, 3<<20)))
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := filepath.Join(dir, ".stopped")
+	_, err = Disk{}.CopyFile(ctx, big, stopped, func(int64) { cancel() })
+	if err == nil {
+		// A clone copies in one step, before it can be stopped.
+		return
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("stopped: %v", err)
+	}
+	if _, err := os.Lstat(stopped); !errors.Is(err, iofs.ErrNotExist) {
+		t.Error("a stopped copy left its file")
+	}
+}
+
+// A directory gets its mode once what is in it is written.
+func TestCopyMeta(t *testing.T) {
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "src"), filepath.Join(dir, "dst")
+	for _, d := range []string{src, dst} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(src, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(src, 0o755); _ = os.Chmod(dst, 0o755) })
+	if _, err := (Disk{}).CopyMeta(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Stat(dst); fi.Mode().Perm() != 0o500 {
+		t.Errorf("mode %v", fi.Mode())
+	}
+}
+
+func TestSmallWrites(t *testing.T) {
+	dir := t.TempDir()
+	d := Disk{}
+	p := filepath.Join(dir, "d")
+	if err := d.Mkdir(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Mkdir(p); !errors.Is(err, iofs.ErrExist) {
+		t.Errorf("mkdir again: %v", err)
+	}
+	l := filepath.Join(dir, "l")
+	if err := d.Symlink("d", l); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Symlink("x", l); !errors.Is(err, iofs.ErrExist) {
+		t.Errorf("symlink again: %v", err)
+	}
+	if got, err := d.Readlink(l); got != "d" || err != nil {
+		t.Errorf("readlink: %q, %v", got, err)
+	}
+	if err := d.Remove(p); err == nil {
+		t.Error("Remove removed a directory")
+	}
+	write(t, filepath.Join(p, "f"), "")
+	if err := d.Rmdir(p); !errors.Is(err, iofs.ErrExist) {
+		t.Errorf("rmdir of a full directory: %v", err)
+	}
+	if err := d.Remove(l); err != nil {
+		t.Error(err)
+	}
+	if id, _ := d.Identify(filepath.Join(p, "f")); !id.Exists || id.Kind != model.KindFile || id.Size != 0 {
+		t.Errorf("identity: %+v", id)
+	}
+}
+
+func TestClassify(t *testing.T) {
+	for _, tt := range []struct {
+		err  error
+		kind error
+	}{
+		{syscall.EEXIST, iofs.ErrExist},
+		{syscall.EXDEV, model.ErrCrossDevice},
+		{syscall.ENOTSUP, errors.ErrUnsupported},
+		{syscall.ETIMEDOUT, model.ErrMaybeDone},
+		{syscall.ESTALE, model.ErrMaybeDone},
+	} {
+		if err := classify("rename", "a", "b", tt.err); !errors.Is(err, tt.kind) || !errors.Is(err, tt.err) {
+			t.Errorf("classify(%v) = %v", tt.err, err)
+		}
+	}
+	if err := classify("open", "a", "", syscall.EACCES); !errors.Is(err, iofs.ErrPermission) {
+		t.Errorf("EACCES: %v", err)
+	}
+}

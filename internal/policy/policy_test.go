@@ -47,3 +47,48 @@ func TestCheckName(t *testing.T) {
 		}
 	}
 }
+
+func TestTransfer(t *testing.T) {
+	file := model.Identity{Exists: true, Kind: model.KindFile, Dev: 1, Ino: 1}
+	other := model.Identity{Exists: true, Kind: model.KindFile, Dev: 1, Ino: 2}
+	dir := model.Identity{Exists: true, Kind: model.KindDir, Dev: 1, Ino: 3}
+	dir2 := model.Identity{Exists: true, Kind: model.KindDir, Dev: 1, Ino: 4}
+	fifo := model.Identity{Exists: true, Kind: model.KindOther, Dev: 1, Ino: 5}
+	none := model.Identity{}
+	for _, tt := range []struct {
+		name     string
+		src, dst model.Identity
+		into     bool
+		step     Step
+		err      error
+	}{
+		{"a file to a free name", file, none, false, Write, nil},
+		{"a file onto a file", file, other, false, Ask, nil},
+		{"a file onto itself", file, file, false, 0, ErrSameFile},
+		{"a directory onto a directory", dir, dir2, false, Merge, nil},
+		{"a directory onto itself", dir, dir, false, 0, ErrSameFile},
+		{"a directory into itself", dir, none, true, 0, ErrIntoItself},
+		{"a directory onto a file", dir, file, false, 0, ErrKind},
+		{"a file onto a directory", file, dir, false, 0, ErrKind},
+		{"a pipe", fifo, none, false, 0, ErrSpecial},
+		{"a file gone", none, none, false, 0, ErrGone},
+	} {
+		step, err := Transfer(tt.src, tt.dst, tt.into)
+		if step != tt.step || !errors.Is(err, tt.err) {
+			t.Errorf("%s: Transfer = %v, %v; want %v, %v", tt.name, step, err, tt.step, tt.err)
+		}
+	}
+}
+
+func TestInside(t *testing.T) {
+	for _, tt := range []struct {
+		src, dst string
+		want     bool
+	}{
+		{"/a/b", "/a/b", true}, {"/a/b", "/a/b/c", true}, {"/a/b", "/a/bc", false}, {"/a/b", "/a", false}, {"/", "/x", true},
+	} {
+		if got := Inside(tt.src, tt.dst); got != tt.want {
+			t.Errorf("Inside(%q, %q) = %v", tt.src, tt.dst, got)
+		}
+	}
+}

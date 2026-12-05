@@ -1,0 +1,389 @@
+//go:build darwin || linux
+
+package fs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	iofs "io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/babarot/bb/internal/model"
+)
+
+// The writes bb makes, each in one way that never replaces a file it was
+// not told to: a file is written under a temporary name and given its
+// name only by a step the system checks (Commit), a file is replaced only
+// by swapping it out and keeping it until it is checked (Exchange), and a
+// file is removed one at a time, never a tree at once.
+
+// Identify says what is at path, without following a link there: nothing
+// (Exists false, no error), or what tells the file and its state.
+func (Disk) Identify(path string) (model.Identity, error) {
+	fi, err := os.Lstat(path)
+	if errors.Is(err, iofs.ErrNotExist) {
+		return model.Identity{}, nil
+	}
+	if err != nil {
+		return model.Identity{}, classify("lstat", path, "", err)
+	}
+	return identityOf(fi), nil
+}
+
+func identityOf(fi iofs.FileInfo) model.Identity {
+	id := model.Identity{Exists: true, Kind: kindOf(fi.Mode()), Size: fi.Size(), ModTime: fi.ModTime(), Perm: fi.Mode().Perm()}
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		id.Dev = uint64(st.Dev) //nolint:unconvert,gosec // int32 on darwin; a device number is not negative
+		id.Ino = uint64(st.Ino) //nolint:unconvert // uint32 on some systems
+	}
+	return id
+}
+
+// Commit gives the file or directory at from the name to, only if nothing
+// is there: never replacing what is, even what appears there meanwhile.
+// It is how a written file gets its name, and how a file is moved or
+// renamed on one volume. It returns an error that is io/fs.ErrExist when
+// something is at to, model.ErrCrossDevice when to is on another volume,
+// and errors.ErrUnsupported when the volume has no way to do it.
+//
+// It uses the system's exclusive rename. On a volume without one it links
+// the file to the new name and unlinks the old, which also fails when the
+// name is taken. On a volume with neither, it takes the name first with an
+// empty file or directory, made only if nothing is there, checks that it
+// is still the empty one it made, and renames over it: the one window
+// where another program could lose a file is between that check and the
+// rename, and only a file it put at that name in that moment.
+func (Disk) Commit(from, to string) error {
+	err := renameExclusive(from, to)
+	if err == nil || !unsupported(err) {
+		return classify("rename", from, to, err)
+	}
+	fi, lerr := os.Lstat(from)
+	if lerr != nil {
+		return classify("lstat", from, "", lerr)
+	}
+	if !fi.IsDir() && fi.Mode()&iofs.ModeSymlink == 0 {
+		err = unix.Linkat(unix.AT_FDCWD, from, unix.AT_FDCWD, to, 0)
+		if err == nil {
+			return classify("unlink", from, "", unix.Unlink(from))
+		}
+		if !unsupported(err) && !errors.Is(err, syscall.EPERM) {
+			return classify("link", from, to, err)
+		}
+	}
+	return commitOverPlaceholder(from, to, fi.IsDir())
+}
+
+// commitOverPlaceholder takes the name to with an empty file or directory,
+// made only if nothing is there, and renames from over it once it is
+// checked to be still that empty one.
+func commitOverPlaceholder(from, to string, dir bool) error {
+	var made model.Identity
+	if dir {
+		if err := unix.Mkdir(to, 0o700); err != nil {
+			return classify("mkdir", to, "", err)
+		}
+	} else {
+		f, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return classify("create", to, "", err)
+		}
+		if err := f.Close(); err != nil {
+			return classify("close", to, "", err)
+		}
+	}
+	fi, err := os.Lstat(to)
+	if err != nil {
+		return classify("lstat", to, "", err)
+	}
+	made = identityOf(fi)
+	// unmake removes the placeholder only while it is still the empty one
+	// made here.
+	unmake := func() {
+		if fi, err := os.Lstat(to); err == nil && identityOf(fi).Unchanged(made) && empty(to, dir) {
+			if dir {
+				_ = unix.Rmdir(to)
+			} else {
+				_ = unix.Unlink(to)
+			}
+		}
+	}
+	fi, err = os.Lstat(to)
+	if err != nil || !identityOf(fi).Unchanged(made) || !empty(to, dir) {
+		return &os.LinkError{Op: "rename", Old: from, New: to, Err: iofs.ErrExist}
+	}
+	if err := os.Rename(from, to); err != nil {
+		unmake()
+		return classify("rename", from, to, err)
+	}
+	return nil
+}
+
+// empty reports whether the file or directory at path holds nothing.
+func empty(path string, dir bool) bool {
+	if !dir {
+		fi, err := os.Lstat(path)
+		return err == nil && fi.Size() == 0
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	names, err := f.Readdirnames(1)
+	return len(names) == 0 && errors.Is(err, io.EOF)
+}
+
+// Exchange swaps the files at a and b in one step: each name then has the
+// other's file. It returns an error that is errors.ErrUnsupported when the
+// volume cannot.
+func (Disk) Exchange(a, b string) error {
+	return classify("exchange", a, b, exchange(a, b))
+}
+
+// Mkdir makes the directory path, failing with io/fs.ErrExist when
+// something is there.
+func (Disk) Mkdir(path string) error {
+	return classify("mkdir", path, "", unix.Mkdir(path, 0o755))
+}
+
+// Symlink makes a symbolic link at path to target, failing with
+// io/fs.ErrExist when something is there.
+func (Disk) Symlink(target, path string) error {
+	return classify("symlink", target, path, unix.Symlink(target, path))
+}
+
+// Readlink is where the symbolic link at path points.
+func (Disk) Readlink(path string) (string, error) {
+	t, err := os.Readlink(path)
+	return t, classify("readlink", path, "", err)
+}
+
+// Remove removes the file or symbolic link at path, never a directory.
+func (Disk) Remove(path string) error {
+	return classify("unlink", path, "", unix.Unlink(path))
+}
+
+// Rmdir removes the directory at path, only when it is empty.
+func (Disk) Rmdir(path string) error {
+	return classify("rmdir", path, "", unix.Rmdir(path))
+}
+
+// CopyResult is what a copy says beyond its error.
+type CopyResult = model.CopyResult
+
+func warn(r *CopyResult, format string, args ...any) {
+	r.Warnings = append(r.Warnings, fmt.Sprintf(format, args...))
+}
+
+// RealPath is path with every symbolic link in it resolved.
+func (Disk) RealPath(path string) (string, error) {
+	p, err := filepath.EvalSymlinks(path)
+	return p, classify("realpath", path, "", err)
+}
+
+// CopyFile writes the file at src to the new file tmp, which must not be
+// there, with its extended attributes, mode and modification time. Writing
+// is checked to the end, Sync and Close included, since a network volume
+// or a disk may tell of a failed write only there. progress is told of the
+// bytes written as they are. When ctx ends or anything fails, tmp is
+// removed.
+func (Disk) CopyFile(ctx context.Context, src, tmp string, progress func(int64)) (res CopyResult, err error) {
+	fi, err := os.Lstat(src)
+	if err != nil {
+		return res, classify("lstat", src, "", err)
+	}
+	if cloned, err := clone(src, tmp); cloned {
+		if err != nil {
+			return res, err
+		}
+		progress(fi.Size())
+		return res, nil
+	}
+	in, err := os.OpenFile(src, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return res, classify("open", src, "", err)
+	}
+	defer in.Close()
+	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return res, classify("create", tmp, "", err)
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			out.Close()
+			_ = unix.Unlink(tmp)
+		}
+	}()
+	buf := make([]byte, 1<<20)
+	for {
+		if err := ctx.Err(); err != nil {
+			return res, err
+		}
+		n, rerr := in.Read(buf)
+		if n > 0 {
+			if _, err := out.Write(buf[:n]); err != nil {
+				return res, classify("write", tmp, "", err)
+			}
+			progress(int64(n))
+		}
+		if errors.Is(rerr, io.EOF) {
+			break
+		}
+		if rerr != nil {
+			return res, classify("read", src, "", rerr)
+		}
+	}
+	if err := out.Sync(); err != nil {
+		return res, classify("sync", tmp, "", err)
+	}
+	if err := out.Close(); err != nil {
+		return res, classify("close", tmp, "", err)
+	}
+	ok = true
+	res = copyMeta(src, tmp, fi)
+	return res, nil
+}
+
+// CopyMeta copies the extended attributes, mode and modification time of
+// src to dst, as a directory gets them once what is in it is written: a
+// mode that took writing away first would stop it.
+func (Disk) CopyMeta(src, dst string) (CopyResult, error) {
+	fi, err := os.Lstat(src)
+	if err != nil {
+		return CopyResult{}, classify("lstat", src, "", err)
+	}
+	return copyMeta(src, dst, fi), nil
+}
+
+// copyMeta copies what describes src to dst: extended attributes first,
+// before a mode can forbid setting them, then the mode, then the time,
+// last since the others change it.
+func copyMeta(src, dst string, fi iofs.FileInfo) CopyResult {
+	var res CopyResult
+	names, err := listxattr(src)
+	if err != nil {
+		warn(&res, "extended attributes of %s not read: %v", filepath.Base(src), err)
+	}
+	for _, n := range names {
+		v, err := getxattr(src, n)
+		if err == nil {
+			err = unix.Setxattr(dst, n, v, 0)
+		}
+		if err != nil {
+			warn(&res, "extended attribute %s of %s not copied: %v", n, filepath.Base(src), err)
+			if !systemXattr(n) {
+				res.Lost = true
+			}
+		}
+	}
+	if err := os.Chmod(dst, fi.Mode().Perm()|fi.Mode()&(iofs.ModeSetuid|iofs.ModeSetgid|iofs.ModeSticky)); err != nil {
+		warn(&res, "mode of %s not copied: %v", filepath.Base(src), err)
+	}
+	if err := os.Chtimes(dst, time.Now(), fi.ModTime()); err != nil {
+		warn(&res, "time of %s not copied: %v", filepath.Base(src), err)
+	}
+	return res
+}
+
+// systemXattrs are the extended attributes the system keeps for itself:
+// one that cannot be copied is told of, but a move does not stop for it,
+// as some of them no program can set (com.apple.rootless) and many files
+// have one. Any other holds content, as a resource fork does.
+var systemXattrs = []string{
+	"com.apple.provenance", "com.apple.macl", "com.apple.quarantine", "com.apple.rootless",
+	"com.apple.lastuseddate#PS", "com.apple.metadata:kMDItemWhereFroms", "com.apple.FinderInfo",
+	"security.selinux", "system.posix_acl_access", "system.posix_acl_default",
+}
+
+func systemXattr(name string) bool {
+	return slices.Contains(systemXattrs, name) || strings.HasPrefix(name, "com.apple.metadata:")
+}
+
+func listxattr(path string) ([]string, error) {
+	sz, err := listxattrNoFollow(path, nil)
+	if err != nil || sz == 0 {
+		return nil, ignoreNoXattr(err)
+	}
+	buf := make([]byte, sz)
+	sz, err = listxattrNoFollow(path, buf)
+	if err != nil {
+		return nil, ignoreNoXattr(err)
+	}
+	var names []string
+	for n := range strings.SplitSeq(string(buf[:sz]), "\x00") {
+		if n != "" {
+			names = append(names, n)
+		}
+	}
+	return names, nil
+}
+
+func getxattr(path, name string) ([]byte, error) {
+	sz, err := unix.Getxattr(path, name, nil)
+	if err != nil {
+		return nil, err
+	}
+	buf := make([]byte, sz)
+	sz, err = unix.Getxattr(path, name, buf)
+	return buf[:sz], err
+}
+
+// ignoreNoXattr is nil for a file system without extended attributes.
+func ignoreNoXattr(err error) error {
+	if unsupported(err) {
+		return nil
+	}
+	return err
+}
+
+// unsupported reports whether err says the volume cannot do what was
+// asked, as opposed to failing at it.
+func unsupported(err error) bool {
+	return errors.Is(err, syscall.ENOTSUP) || errors.Is(err, syscall.EOPNOTSUPP) ||
+		errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.ENOSYS)
+}
+
+// maybeDone are the errors that do not tell whether the operation took
+// effect: the answer was lost, not the request refused.
+var maybeDone = []error{
+	syscall.ETIMEDOUT, syscall.EIO, syscall.ESTALE, syscall.ENOTCONN, syscall.ECONNRESET,
+	syscall.ECONNABORTED, syscall.EHOSTDOWN, syscall.EHOSTUNREACH, syscall.ENETDOWN, syscall.ENETUNREACH,
+}
+
+// classify turns a system error into one the engine reads without
+// syscall: a file in the way, a volume that cannot, another volume, or an
+// outcome not known. nil stays nil.
+func classify(op, path, to string, err error) error {
+	if err == nil {
+		return nil
+	}
+	var kind error
+	switch {
+	case errors.Is(err, syscall.EEXIST), errors.Is(err, syscall.ENOTEMPTY):
+		kind = iofs.ErrExist
+	case errors.Is(err, syscall.EXDEV):
+		kind = model.ErrCrossDevice
+	case unsupported(err):
+		kind = errors.ErrUnsupported
+	case slices.ContainsFunc(maybeDone, func(e error) bool { return errors.Is(err, e) }):
+		kind = model.ErrMaybeDone
+	}
+	if kind != nil {
+		err = fmt.Errorf("%w (%w)", kind, err)
+	}
+	if to != "" {
+		return &os.LinkError{Op: op, Old: path, New: to, Err: err}
+	}
+	return &os.PathError{Op: op, Path: path, Err: err}
+}

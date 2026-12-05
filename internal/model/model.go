@@ -4,6 +4,7 @@
 package model
 
 import (
+	"errors"
 	"io/fs"
 	"time"
 )
@@ -78,9 +79,55 @@ type Identity struct {
 	Exists   bool
 	Kind     Kind
 	Dev, Ino uint64
+	// Size, ModTime and Perm are what tell that a file was changed since
+	// it was looked at.
+	Size    int64
+	ModTime time.Time
+	Perm    fs.FileMode
 }
 
 // Same reports whether a and b are the same file.
 func (a Identity) Same(b Identity) bool {
 	return a.Exists && b.Exists && a.Dev == b.Dev && a.Ino == b.Ino
 }
+
+// Unchanged reports whether b is the file a was, as it was: the same file,
+// of the same size, last written at the same time. It is what is checked
+// before a file is replaced or deleted, so that one changed or put in its
+// place since it was looked at is not lost.
+func (a Identity) Unchanged(b Identity) bool {
+	return a.Same(b) && a.Kind == b.Kind && a.Size == b.Size && a.ModTime.Equal(b.ModTime)
+}
+
+// The errors the file system says, as the engine and the policy read them,
+// without knowing the system calls behind them. A file in the way is
+// io/fs.ErrExist, and a volume that cannot do something errors.ErrUnsupported.
+var (
+	// ErrCrossDevice says a rename crosses volumes: a move is a copy then.
+	ErrCrossDevice = errors.New("on another volume")
+	// ErrMaybeDone says an operation failed in a way that does not tell
+	// whether it took effect, such as a timeout or a lost connection: on a
+	// network volume, the server may have done it and the answer been
+	// lost. Nothing is cleaned up or tried again after it.
+	ErrMaybeDone = errors.New("may have taken effect")
+)
+
+// CopyResult is what a copy says beyond its error.
+type CopyResult struct {
+	// Warnings are what was not copied that does not make the copy fail:
+	// a mode, a time, an extended attribute the system keeps for itself.
+	Warnings []string
+	// Lost is true when an extended attribute that holds content, such as
+	// a resource fork, could not be copied: a move then keeps the source.
+	Lost bool
+}
+
+// PathsError is a failure of an operation on several paths at once, such
+// as one run of the trash command.
+type PathsError struct {
+	Paths []string
+	Err   error
+}
+
+func (e *PathsError) Error() string { return e.Err.Error() }
+func (e *PathsError) Unwrap() error { return e.Err }

@@ -39,11 +39,14 @@ const (
 	ScopeConflict Scope = "conflict"
 	// ScopeInput is read while a text box has the focus.
 	ScopeInput Scope = "input"
+	// ScopeJobs is read by the list of jobs.
+	ScopeJobs Scope = "jobs"
 )
 
 // borrowed are the actions of other scopes a scope also reads, so that
-// their keys are checked against its own. None does yet.
-var borrowed = map[Scope][]Action{}
+// their keys are checked against its own: the popup that asks about a
+// file in the way stops its job as the list of jobs does.
+var borrowed = map[Scope][]Action{ScopeConflict: {"stop_job"}}
 
 // claims are the actions that may share the keys of a nav action, by the
 // action they share: where both are read, the claiming one is tried first
@@ -66,6 +69,7 @@ var Defaults = []Def{
 	{"palette", ScopeGlobal, []string{"ctrl+p"}, "commands"},
 	{"preview", ScopeGlobal, []string{"v"}, "preview"},
 	{"drives", ScopeGlobal, []string{"L"}, "drives"},
+	{"jobs", ScopeGlobal, []string{"J"}, "jobs"},
 
 	{"up", ScopeNav, []string{"up", "k"}, "up"},
 	{"down", ScopeNav, []string{"down", "j"}, "down"},
@@ -103,6 +107,9 @@ var Defaults = []Def{
 	{"overwrite", ScopeConflict, []string{"o"}, "overwrite"},
 	{"skip", ScopeConflict, []string{"s"}, "skip"},
 	{"keep_both", ScopeConflict, []string{"r"}, "keep both"},
+
+	// Stops a job at its next step; what it was writing is removed.
+	{"stop_job", ScopeJobs, []string{"x"}, "stop"},
 
 	{"accept", ScopeInput, []string{"enter"}, "accept"},
 	{"erase", ScopeInput, []string{"backspace"}, "erase"},

@@ -1,0 +1,525 @@
+package tui
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/babarot/bb/internal/engine"
+	"github.com/babarot/bb/internal/name"
+	"github.com/babarot/bb/internal/policy"
+)
+
+// The file operations, as the screen starts and follows them: each runs as
+// a job in the engine, and the screen shows its progress on the status
+// line, asks the user when a file is in the way, and says how it ended.
+//
+// An operation acts on the marked files, or on the file under the cursor
+// when none is marked: never on the cursor while files are marked. The
+// marks are cleared once the operation is started, or confirmed when it
+// asks, however it ends; retry does again what failed.
+
+// targets are the paths and shown names an operation in p acts on: the
+// marked files, or the one under the cursor.
+func (m *Model) targets(p *pane) (paths, shown []string) {
+	if !p.loaded || p.err != nil {
+		return nil, nil
+	}
+	rows := p.marked()
+	if len(rows) == 0 {
+		r, ok := p.current()
+		if !ok {
+			return nil, nil
+		}
+		if r.gone {
+			m.line.Refuse(m.now(), r.disp+" is gone")
+			return nil, nil
+		}
+		rows = []row{r}
+	}
+	for _, r := range rows {
+		paths = append(paths, filepath.Join(p.path, r.Name))
+		shown = append(shown, r.disp)
+	}
+	return paths, shown
+}
+
+// items says how many files a list of shown names is, in a few words.
+func items(shown []string) string {
+	if len(shown) == 1 {
+		return shown[0]
+	}
+	return fmt.Sprintf("%d items", len(shown))
+}
+
+// transfer copies or moves the targets of p to the other pane's directory.
+func (m *Model) transfer(p *pane, kind engine.JobKind) {
+	other := m.panes[1-m.active]
+	if !other.loaded || other.err != nil {
+		m.line.Refuse(m.now(), kind.String()+": the other pane shows no directory")
+		return
+	}
+	paths, shown := m.targets(p)
+	if len(paths) == 0 {
+		return
+	}
+	m.start(p, engine.JobSpec{Kind: kind, Sources: paths, Dest: other.path})
+	verb := map[engine.JobKind]string{engine.JobCopy: "copying", engine.JobMove: "moving"}[kind]
+	m.line.Say(m.now(), verb+" "+items(shown)+" to "+m.shownPath(other.path))
+}
+
+// trash sends the targets of p to the trash, by the command of the config
+// file. With none set, it says so and names the key that deletes for
+// good: it does not delete instead, which could not be undone.
+func (m *Model) trash(p *pane) {
+	if len(m.set.Trash) == 0 {
+		why := "trash: no [trash] command is set"
+		if keys := m.km.Keys("delete"); len(keys) > 0 {
+			why += "; " + keys[0] + " deletes for good"
+		}
+		m.line.Refuse(m.now(), why)
+		return
+	}
+	paths, shown := m.targets(p)
+	if len(paths) == 0 {
+		return
+	}
+	m.start(p, engine.JobSpec{Kind: engine.JobTrash, Sources: paths, Dest: p.path})
+	m.line.Say(m.now(), "sending "+items(shown)+" to the trash")
+}
+
+// delete deletes the targets of p for good, once the user says yes.
+func (m *Model) delete(p *pane) {
+	paths, shown := m.targets(p)
+	if len(paths) == 0 {
+		return
+	}
+	body := []string{fmt.Sprintf("%s will be deleted for good.", items(shown)), "This cannot be undone.", ""}
+	for _, s := range shown {
+		body = append(body, "  "+s)
+	}
+	m.openPopup(&confirmPopup{title: "delete " + items(shown), body: body, yes: "delete", run: func() tea.Cmd {
+		m.start(p, engine.JobSpec{Kind: engine.JobDelete, Sources: paths, Dest: p.path})
+		m.line.Say(m.now(), "deleting "+items(shown))
+		return nil
+	}})
+}
+
+// start starts spec and clears p's marks: they were what it acts on.
+func (m *Model) start(p *pane, spec engine.JobSpec) {
+	id := m.eng.Start(spec)
+	m.jobs[id] = engine.Job{ID: id, Spec: spec, State: engine.JobWaiting}
+	m.jobOrder = append(m.jobOrder, id)
+	clear(p.marks)
+}
+
+// retry does again what the last job with failures failed at, deciding
+// every step anew; with none, it reads the active pane again.
+func (m *Model) retry(p *pane) {
+	for _, id := range slices.Backward(m.jobOrder) {
+		j := m.jobs[id]
+		if j.State != engine.JobDone || len(j.Failed) == 0 || m.retried[id] {
+			continue
+		}
+		m.retried[id] = true
+		if nid := m.eng.Retry(id); nid != 0 {
+			spec := j.Spec
+			spec.Sources = nil
+			for _, f := range j.Failed {
+				spec.Sources = append(spec.Sources, f.Source)
+			}
+			m.jobs[nid] = engine.Job{ID: nid, Spec: spec, State: engine.JobWaiting}
+			m.jobOrder = append(m.jobOrder, nid)
+			m.line.Say(m.now(), fmt.Sprintf("trying the %s of %d again", j.Spec.Kind, len(j.Failed)))
+		}
+		return
+	}
+	m.eng.Reload(p.view)
+}
+
+// running is how many jobs have not ended.
+func (m *Model) running() int {
+	n := 0
+	for _, j := range m.jobs {
+		if !j.Ended() {
+			n++
+		}
+	}
+	return n
+}
+
+// quit quits, once the user says yes when jobs are running: they are
+// stopped, and what they were writing removed.
+func (m *Model) quit() tea.Cmd {
+	n := m.running()
+	if n == 0 {
+		return tea.Quit
+	}
+	if c, ok := m.pop.(*confirmPopup); ok && c.quit {
+		// Asked to quit again while asked: quit.
+		return c.run()
+	}
+	what := "a job is"
+	if n > 1 {
+		what = fmt.Sprintf("%d jobs are", n)
+	}
+	m.openPopup(&confirmPopup{
+		title: "quit", quit: true, yes: "quit",
+		body: []string{what + " running.", "Quit, and stop them? What they were writing is removed."},
+		run: func() tea.Cmd {
+			for id, j := range m.jobs {
+				if !j.Ended() {
+					m.eng.Stop(id)
+				}
+			}
+			return tea.Quit
+		},
+	})
+	return nil
+}
+
+// jobEvent takes a job's state: it is kept for the status line and the
+// list of jobs, and its end is told.
+func (m *Model) jobEvent(j engine.Job) {
+	prev, known := m.jobs[j.ID]
+	m.jobs[j.ID] = j
+	if !known {
+		m.jobOrder = append(m.jobOrder, j.ID)
+	}
+	if c, ok := m.pop.(*conflictPopup); ok && c.job == j.ID && (j.Question == nil || j.Question.Dst != c.q.Dst) {
+		m.closePopup()
+	}
+	if j.Ended() && !prev.Ended() {
+		m.ended(j)
+	}
+}
+
+// ended says how a job ended.
+func (m *Model) ended(j engine.Job) {
+	what := j.Spec.Kind.String()
+	notes := ""
+	if len(j.Notes) > 0 {
+		notes = fmt.Sprintf(" · %d notes in the log", len(j.Notes))
+	}
+	switch j.State {
+	case engine.JobStopped:
+		m.line.Say(m.now(), what+" stopped"+notes)
+	case engine.JobUnsure:
+		m.line.Fail(m.now(), what+": not known whether a step took effect; nothing was cleaned up, see the log")
+	default:
+		if len(j.Failed) > 0 {
+			why := fmt.Sprintf("%s: %d failed: %s", what, len(j.Failed), jobError(j.Failed[0]))
+			if keys := m.km.Keys("retry"); len(keys) > 0 {
+				why += " · " + keys[0] + " tries again"
+			}
+			m.line.Fail(m.now(), why)
+			return
+		}
+		done := map[engine.JobKind]string{
+			engine.JobCopy: "copied %s", engine.JobMove: "moved %s", engine.JobDelete: "deleted %s",
+			engine.JobMkdir: "made %s", engine.JobTrash: "sent %s to the trash",
+		}[j.Spec.Kind]
+		m.line.Say(m.now(), fmt.Sprintf(done, jobItems(j))+notes)
+	}
+}
+
+// jobItems says what a job acts on, in a few words.
+func jobItems(j engine.Job) string {
+	paths := j.Spec.Sources
+	if j.Spec.Kind == engine.JobMkdir {
+		paths = []string{j.Spec.Dest}
+	}
+	if len(paths) == 1 {
+		return name.Display(filepath.Base(paths[0]))
+	}
+	return fmt.Sprintf("%d items", len(paths))
+}
+
+// jobError is why a source failed, in a few words: the system's reason
+// without the paths, which the log has.
+func jobError(f engine.Failure) string {
+	err := f.Err
+	if pe, ok := errors.AsType[*fs.PathError](err); ok {
+		err = pe.Err
+	} else if le, ok := errors.AsType[*os.LinkError](err); ok {
+		err = le.Err
+	}
+	why := err.Error()
+	if errors.Is(err, errors.ErrUnsupported) {
+		why = "this volume cannot do it without the risk of replacing a file"
+	}
+	return name.Display(filepath.Base(f.Source)) + ": " + why
+}
+
+// askNext opens the question of the first job that asks, when no popup is
+// open: a question waits while the user is in another popup, so that a
+// key meant for it does not answer the question.
+func (m *Model) askNext() {
+	if m.pop != nil {
+		return
+	}
+	for _, id := range m.jobOrder {
+		j := m.jobs[id]
+		if j.State == engine.JobAsking && j.Question != nil && m.hidden[id] != j.Question.Dst {
+			m.openPopup(&conflictPopup{job: id, kind: j.Spec.Kind, q: *j.Question})
+			return
+		}
+	}
+}
+
+// jobActivities are the jobs not ended, as the status line shows them.
+func (m *Model) jobActivities() []string {
+	var as []string
+	for _, id := range m.jobOrder {
+		j := m.jobs[id]
+		if j.Ended() {
+			continue
+		}
+		as = append(as, jobState(j, m.km.Keys("jobs")))
+	}
+	return as
+}
+
+// jobState is a job not ended, in a few words.
+func jobState(j engine.Job, jobsKeys []string) string {
+	what := j.Spec.Kind.String() + " " + jobItems(j)
+	switch j.State {
+	case engine.JobWaiting:
+		return what + ": waiting for another job"
+	case engine.JobAsking:
+		if len(jobsKeys) > 0 {
+			return what + ": asks, " + jobsKeys[0]
+		}
+		return what + ": asks"
+	}
+	switch {
+	case j.Total > 0:
+		return fmt.Sprintf("%s %d%%", what, min(j.Bytes*100/j.Total, 100))
+	case j.ItemsTotal > 0:
+		return fmt.Sprintf("%s %d/%d", what, j.Items, j.ItemsTotal)
+	}
+	return what + "…"
+}
+
+// confirmPopup asks yes or no before what cannot be undone. Only the key
+// says yes: no click does, and enter does not either, so that a key
+// pressed out of habit does not delete.
+type confirmPopup struct {
+	title string
+	body  []string
+	top   int
+	// yes is the words of the yes key; run is what it does.
+	yes string
+	run func() tea.Cmd
+	// quit marks the question asked before quitting.
+	quit bool
+}
+
+func (c *confirmPopup) spec(m *Model) popupSpec {
+	return popupSpec{title: c.title, body: c.body, bodyTop: &c.top, keys: []popupKey{{
+		action: "confirm", words: c.yes,
+		run: func() tea.Cmd { m.closePopup(); return c.run() },
+	}}}
+}
+
+// conflictPopup asks what to do with a file in the way of a job. esc puts
+// the question aside; the list of jobs opens it again.
+type conflictPopup struct {
+	job  uint64
+	kind engine.JobKind
+	q    engine.Question
+	top  int
+}
+
+func (c *conflictPopup) spec(m *Model) popupSpec {
+	when := func(t time.Time) string { return t.In(m.loc).Format("2006-01-02 15:04:05") }
+	src, dst := c.q.SrcWas, c.q.DstWas
+	// Compared as shown, to the second: a difference not shown is not
+	// told.
+	newer := ""
+	switch st, dt := src.ModTime.Truncate(time.Second), dst.ModTime.Truncate(time.Second); {
+	case st.After(dt):
+		newer = " (newer)"
+	case dt.After(st):
+		newer = " (older)"
+	}
+	// Paths are cut at their start: their end says where.
+	room := popupWide - 12
+	body := []string{
+		name.Display(filepath.Base(c.q.Dst)) + " is already there.",
+		"",
+		fmt.Sprintf("  this   %8s  %s%s", human(src.Size), when(src.ModTime), newer),
+		fmt.Sprintf("  there  %8s  %s", human(dst.Size), when(dst.ModTime)),
+		"",
+		"  from   " + fitLeft(m.shownPath(filepath.Dir(c.q.Src)), room),
+		"  to     " + fitLeft(m.shownPath(filepath.Dir(c.q.Dst)), room),
+	}
+	answer := func(a engine.Answer) func() tea.Cmd {
+		return func() tea.Cmd {
+			m.eng.Answer(c.job, a)
+			m.closePopup()
+			delete(m.hidden, c.job)
+			// Answered: not asked again until the job asks anew.
+			if j, ok := m.jobs[c.job]; ok && j.State == engine.JobAsking {
+				j.State, j.Question = engine.JobRunning, nil
+				m.jobs[c.job] = j
+			}
+			return nil
+		}
+	}
+	return popupSpec{
+		title: c.kind.String() + ": a file is in the way", wide: true, body: body, bodyTop: &c.top,
+		keys: []popupKey{
+			{"overwrite", "overwrite", answer(engine.Overwrite)},
+			{"skip", "skip", answer(engine.Skip)},
+			{"keep_both", "keep both", answer(engine.KeepBoth)},
+			{"stop_job", "stop", answer(engine.StopJob)},
+		},
+	}
+}
+
+// hide puts the question aside, when the popup closes unanswered.
+func (c *conflictPopup) hide(m *Model) { m.hidden[c.job] = c.q.Dst }
+
+// jobsPopup lists the jobs, the latest first: choose opens the question
+// of one that asks, and stop stops one.
+type jobsPopup struct{ sel, top int }
+
+// shownJobs are the jobs the list shows, the latest first.
+func (m *Model) shownJobs() []engine.Job {
+	var js []engine.Job
+	for _, id := range slices.Backward(m.jobOrder) {
+		js = append(js, m.jobs[id])
+		if len(js) == maxJobsShown {
+			break
+		}
+	}
+	return js
+}
+
+// maxJobsShown is how many jobs the list shows.
+const maxJobsShown = 100
+
+func (p *jobsPopup) spec(m *Model) popupSpec {
+	js := m.shownJobs()
+	var list []listItem
+	for _, j := range js {
+		text := j.Spec.Kind.String() + " " + jobItems(j)
+		if j.Spec.Kind == engine.JobCopy || j.Spec.Kind == engine.JobMove {
+			text += " to " + m.shownPath(j.Spec.Dest)
+		}
+		list = append(list, listItem{text: text, note: jobNote(j)})
+	}
+	if len(list) == 0 {
+		return popupSpec{title: "jobs", body: []string{"No job yet."}, bodyTop: &p.top}
+	}
+	p.sel = max(0, min(p.sel, len(list)-1))
+	chosen := func() (engine.Job, bool) {
+		if p.sel < len(js) {
+			return js[p.sel], true
+		}
+		return engine.Job{}, false
+	}
+	return popupSpec{
+		title: "jobs", wide: true, list: &popupList{items: list, sel: &p.sel, top: &p.top},
+		accept: func() tea.Cmd {
+			if j, ok := chosen(); ok && j.State == engine.JobAsking {
+				delete(m.hidden, j.ID)
+				m.closePopup()
+				m.askNext()
+			}
+			return nil
+		},
+		acceptWords: "answer",
+		keys: []popupKey{{"stop_job", "stop", func() tea.Cmd {
+			if j, ok := chosen(); ok && !j.Ended() {
+				m.eng.Stop(j.ID)
+			}
+			return nil
+		}}},
+	}
+}
+
+// jobNote is a job's state at the right of the list.
+func jobNote(j engine.Job) string {
+	switch j.State {
+	case engine.JobWaiting:
+		return "waiting"
+	case engine.JobAsking:
+		return "asks"
+	case engine.JobStopped:
+		return "stopped"
+	case engine.JobUnsure:
+		return "not known"
+	case engine.JobDone:
+		if len(j.Failed) > 0 {
+			return fmt.Sprintf("%d failed", len(j.Failed))
+		}
+		return "done"
+	}
+	if j.Total > 0 {
+		return fmt.Sprintf("%d%%", min(j.Bytes*100/j.Total, 100))
+	}
+	return "running"
+}
+
+// mkdirPopup makes a directory in its pane's directory.
+type mkdirPopup struct {
+	pane   *pane
+	text   *input
+	note   string
+	failed bool
+}
+
+func (k *mkdirPopup) spec(m *Model) popupSpec {
+	return popupSpec{
+		title: "make a directory in " + m.shownPath(k.pane.path), wide: true, text: k.text,
+		note: k.note, failed: k.failed,
+		accept: func() tea.Cmd {
+			n := k.text.String()
+			if err := policy.CheckName(n); err != nil {
+				k.note, k.failed = err.Error(), true
+				return nil
+			}
+			m.closePopup()
+			id := m.eng.Start(engine.JobSpec{Kind: engine.JobMkdir, Dest: filepath.Join(k.pane.path, n)})
+			m.jobs[id] = engine.Job{ID: id, Spec: engine.JobSpec{Kind: engine.JobMkdir, Dest: filepath.Join(k.pane.path, n)}}
+			m.jobOrder = append(m.jobOrder, id)
+			return nil
+		},
+		acceptWords: "make",
+	}
+}
+
+func (m *Model) mkdir(p *pane) {
+	if !p.loaded || p.err != nil {
+		return
+	}
+	m.openPopup(&mkdirPopup{pane: p, text: newInput("")})
+}
+
+// leftByBB reports whether n is a name bb gives a file it writes for a
+// moment, or one it replaces: a pane showing one marks it as left behind,
+// since the files this run is writing are not shown.
+func leftByBB(n string) bool {
+	return strings.HasPrefix(n, engine.TempPrefix) || strings.HasPrefix(n, engine.OldPrefix)
+}
+
+// sayLeft tells, once for each directory, of the files a bb left in p's:
+// the user decides whether to delete them. On a volume where a name is
+// taken with an empty file before it is given, an empty file or directory
+// under a real name may be left too.
+func (m *Model) sayLeft(p *pane) {
+	if m.leftSaid[p.path] || !slices.ContainsFunc(p.list, func(r row) bool { return r.left }) {
+		return
+	}
+	m.leftSaid[p.path] = true
+	m.line.Say(m.now(), "files left by a stopped bb are marked: delete them if not needed")
+}

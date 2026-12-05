@@ -42,6 +42,18 @@ type popupSpec struct {
 	// does, for the foot of the box.
 	accept      func() tea.Cmd
 	acceptWords string
+	// keys are the actions the popup reads besides those of its parts,
+	// such as yes to a question. A mouse click runs none of them: those
+	// that cannot be undone are kept from a stray click.
+	keys []popupKey
+}
+
+// popupKey is an action a popup reads, the words its foot shows for it,
+// and what it does.
+type popupKey struct {
+	action keymap.Action
+	words  string
+	run    func() tea.Cmd
 }
 
 // popupList is a list of items with a cursor at *sel and its first item
@@ -74,6 +86,9 @@ func (m *Model) openPopup(p popup) {
 }
 
 func (m *Model) closePopup() {
+	if c, ok := m.pop.(*conflictPopup); ok {
+		c.hide(m)
+	}
 	m.pop = nil
 	m.popTop = -1
 }
@@ -99,6 +114,11 @@ func (m *Model) popupKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case sp.text != nil && sp.text.edit(m.km, msg):
 		return nil
+	}
+	for _, pk := range sp.keys {
+		if m.km.Matches(pk.action, k) {
+			return pk.run()
+		}
 	}
 	// The nav keys move the list or scroll the body; with a text box,
 	// only those that type nothing reach here.
@@ -295,6 +315,11 @@ func (m *Model) popupFoot(sp popupSpec) string {
 	}
 	if keys := m.km.Keys(accept); len(keys) > 0 && sp.accept != nil && sp.acceptWords != "" {
 		hs = append(hs, keys[0]+" "+sp.acceptWords)
+	}
+	for _, pk := range sp.keys {
+		if keys := m.km.Keys(pk.action); len(keys) > 0 {
+			hs = append(hs, keys[0]+" "+pk.words)
+		}
 	}
 	back := "close"
 	if sp.text != nil && !sp.text.empty() {

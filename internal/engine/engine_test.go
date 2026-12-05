@@ -43,10 +43,10 @@ type fakeFS struct {
 	watchable map[string]bool
 	watches   map[string]chan struct{}
 	stopped   map[string]int
-	// noExclusive makes RenameExclusive unsupported, as on a volume
+	// noExclusive makes Commit unsupported, as on a volume
 	// without it. Names are found without regard to case, as on APFS.
 	noExclusive bool
-	// caseExclusive makes RenameExclusive refuse a change of case alone,
+	// caseExclusive makes Commit refuse a change of case alone,
 	// as a volume might whose exclusive rename sees the file itself there.
 	caseExclusive bool
 }
@@ -196,7 +196,7 @@ func (f *fakeFS) Identify(path string) (model.Identity, error) {
 	return model.Identity{Exists: true, Kind: f.dirs[dir][i].Kind, Dev: 1, Ino: h.Sum64()}, nil
 }
 
-func (f *fakeFS) RenameExclusive(from, to string) error {
+func (f *fakeFS) Commit(from, to string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.noExclusive {
@@ -828,4 +828,20 @@ func TestRealDirectory(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the new directory was never sent")
 	}
+}
+
+// The jobs' writes, which the tests of reads do not use; jobs_test.go
+// tests the jobs on a real disk.
+func (f *fakeFS) Exchange(a, b string) error        { return errors.ErrUnsupported }
+func (f *fakeFS) Mkdir(string) error                { return errors.ErrUnsupported }
+func (f *fakeFS) Symlink(string, string) error      { return errors.ErrUnsupported }
+func (f *fakeFS) Readlink(string) (string, error)   { return "", errors.ErrUnsupported }
+func (f *fakeFS) Remove(string) error               { return errors.ErrUnsupported }
+func (f *fakeFS) Rmdir(string) error                { return errors.ErrUnsupported }
+func (f *fakeFS) RealPath(p string) (string, error) { return p, nil }
+func (f *fakeFS) CopyMeta(string, string) (model.CopyResult, error) {
+	return model.CopyResult{}, errors.ErrUnsupported
+}
+func (f *fakeFS) CopyFile(context.Context, string, string, func(int64)) (model.CopyResult, error) {
+	return model.CopyResult{}, errors.ErrUnsupported
 }

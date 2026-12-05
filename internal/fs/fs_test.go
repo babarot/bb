@@ -204,7 +204,7 @@ func TestWatchEndsWhenTheDirectoryGoes(t *testing.T) {
 
 // An exclusive rename never replaces what is at the destination; a rename
 // in place changes only the spelling.
-func TestRenameExclusive(t *testing.T) {
+func TestCommit(t *testing.T) {
 	dir := t.TempDir()
 	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
 	for _, p := range []string{a, b} {
@@ -212,7 +212,7 @@ func TestRenameExclusive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	err := Disk{}.RenameExclusive(a, b)
+	err := Disk{}.Commit(a, b)
 	if errors.Is(err, errors.ErrUnsupported) {
 		t.Skip("no exclusive rename here")
 	}
@@ -223,7 +223,7 @@ func TestRenameExclusive(t *testing.T) {
 		t.Fatal("b was replaced")
 	}
 	c := filepath.Join(dir, "c")
-	if err := (Disk{}).RenameExclusive(a, c); err != nil {
+	if err := (Disk{}).Commit(a, c); err != nil {
 		t.Fatal(err)
 	}
 	ida, _ := Disk{}.Identify(a)
@@ -232,7 +232,7 @@ func TestRenameExclusive(t *testing.T) {
 		t.Errorf("after the rename: a %+v, c %+v", ida, idc)
 	}
 	// A volume that ignores case takes a change of case alone.
-	if err := (Disk{}).RenameExclusive(c, filepath.Join(dir, "C")); err != nil && !errors.Is(err, iofs.ErrExist) {
+	if err := (Disk{}).Commit(c, filepath.Join(dir, "C")); err != nil && !errors.Is(err, iofs.ErrExist) {
 		t.Fatal(err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/babarot/bb/internal/engine"
 	"github.com/babarot/bb/internal/logging"
 	"github.com/babarot/bb/internal/model"
 	"github.com/babarot/bb/internal/tui/keymap"
@@ -17,7 +18,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	m.line.KeyPressed()
 	if k == keymap.Interrupt {
 		m.log.Debug("quit", "key", k)
-		return tea.Quit
+		return m.quit()
 	}
 	if m.pop != nil {
 		return m.popupKey(msg)
@@ -38,7 +39,9 @@ func (m *Model) do(a keymap.Action) tea.Cmd {
 	switch a {
 	case "quit":
 		m.log.Debug("quit")
-		return tea.Quit
+		return m.quit()
+	case "jobs":
+		m.openPopup(&jobsPopup{})
 	case "help":
 		m.openPopup(&helpPopup{})
 	case "palette":
@@ -70,9 +73,19 @@ func (m *Model) do(a keymap.Action) tea.Cmd {
 			p.moveTo(p.cursor + 1)
 		}
 	case "retry":
-		m.eng.Reload(p.view)
+		m.retry(p)
 	case "rename":
 		m.rename(p)
+	case "copy":
+		m.transfer(p, engine.JobCopy)
+	case "move":
+		m.transfer(p, engine.JobMove)
+	case "trash":
+		m.trash(p)
+	case "delete":
+		m.delete(p)
+	case "mkdir":
+		m.mkdir(p)
 	default:
 		m.line.Refuse(m.now(), m.km.Help(a)+": not yet")
 	}

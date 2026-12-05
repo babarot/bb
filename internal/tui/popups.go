@@ -24,6 +24,8 @@ func (h *helpPopup) spec(m *Model) popupSpec {
 	}{
 		{keymap.ScopeGlobal, "anywhere"}, {keymap.ScopeNav, "moving"}, {keymap.ScopePane, "in a pane"},
 		{keymap.ScopePopup, "in a list"}, {keymap.ScopeInput, "in a text box"},
+		{keymap.ScopeConfirm, "asked yes or no"}, {keymap.ScopeConflict, "asked about a file in the way"},
+		{keymap.ScopeJobs, "in the jobs"},
 	} {
 		body = append(body, s.title)
 		for _, a := range m.km.Actions(s.scope) {

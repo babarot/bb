@@ -19,6 +19,9 @@ type row struct {
 	// gone marks an entry that left the directory while the cursor was on
 	// it: it stays, as it was last seen, until the cursor leaves it.
 	gone bool
+	// left marks a file a bb wrote for a moment and left, when it stopped
+	// before it could remove it.
+	left bool
 }
 
 // pane is one of the two panes: a directory, its rows, the cursor and the
@@ -62,6 +65,8 @@ type pane struct {
 	// is on its way: an inode freed and used again by a new file is not
 	// the file the cursor was on.
 	renaming map[uint64]bool
+	// run is the run's ID: the files this run is writing are not shown.
+	run string
 }
 
 func newPane(v engine.View) *pane {
@@ -146,7 +151,7 @@ func (p *pane) apply(ev engine.Event) (ok bool, failed error) {
 	p.err = nil
 	p.from = ""
 	prev := p.list
-	p.list = rowsOf(ev.Listing.Entries)
+	p.list = rowsOf(p.shown(ev.Listing.Entries))
 	for n := range p.marks {
 		if p.index(n) < 0 {
 			delete(p.marks, n)
@@ -227,10 +232,21 @@ func (p *pane) index(n string) int {
 
 // rowsOf are entries as rows, in the order a pane shows them: directories
 // first, then by the shown name without regard to case.
+// shown are the entries a pane shows: all but the files this run is
+// writing under a temporary name. A file this run kept under the name of
+// one replaced is shown, as the job told of it.
+func (p *pane) shown(es []model.Entry) []model.Entry {
+	if p.run == "" {
+		return es
+	}
+	mine := engine.TempPrefix + p.run + "-"
+	return slices.DeleteFunc(slices.Clone(es), func(e model.Entry) bool { return strings.HasPrefix(e.Name, mine) })
+}
+
 func rowsOf(es []model.Entry) []row {
 	rs := make([]row, len(es))
 	for i, e := range es {
-		rs[i] = row{Entry: e, disp: name.Display(e.Name)}
+		rs[i] = row{Entry: e, disp: name.Display(e.Name), left: leftByBB(e.Name)}
 	}
 	slices.SortStableFunc(rs, func(a, b row) int {
 		if ad, bd := a.Kind == model.KindDir, b.Kind == model.KindDir; ad != bd {

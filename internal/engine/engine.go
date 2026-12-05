@@ -44,9 +44,25 @@ type FS interface {
 	Watch(path string, entries int) (changes <-chan struct{}, stop func(), err error)
 	// Identify says what is at path, without following a link.
 	Identify(path string) (model.Identity, error)
-	// RenameExclusive renames only when nothing is at to, checked in the
-	// same step.
-	RenameExclusive(from, to string) error
+	// Commit gives from the name to only when nothing is there, checked
+	// in the same step; a file in the way is io/fs.ErrExist.
+	Commit(from, to string) error
+
+	// The writes of the jobs. Each fails with io/fs.ErrExist rather than
+	// replace what is there, and none removes more than one item.
+	Exchange(a, b string) error
+	Mkdir(path string) error
+	Symlink(target, path string) error
+	Readlink(path string) (string, error)
+	Remove(path string) error
+	Rmdir(path string) error
+	RealPath(path string) (string, error)
+	// CopyFile writes src to the new file tmp with what describes it,
+	// telling progress of the bytes written; tmp is removed on failure.
+	CopyFile(ctx context.Context, src, tmp string, progress func(int64)) (model.CopyResult, error)
+	// CopyMeta copies what describes src to dst, as a directory gets it
+	// once what is in it is written.
+	CopyMeta(src, dst string) (model.CopyResult, error)
 }
 
 // View is a place on screen that shows a directory, numbered by the
@@ -55,6 +71,9 @@ type View int
 
 // Event is the result of a read, for the view that asked for it.
 type Event struct {
+	// Job, when set, is a job's state, and the rest is empty.
+	Job *Job
+
 	View View
 	// Gen is the open the result belongs to, as Open returned it. The
 	// engine sends only results of a view's latest open, but one sent just
@@ -104,6 +123,14 @@ type Options struct {
 	// Ticker is the clock of the polls; real time when nil. Tests give one
 	// they tick by hand.
 	Ticker Ticker
+	// Trash sends paths to the trash, by the command the config file
+	// names. A failure names the paths it is about as *model.PathsError.
+	// nil when none is set: a trash job then fails.
+	Trash func(ctx context.Context, paths []string) error
+	// Run is the run's ID, part of the names of the files the jobs write
+	// for a moment, so that a file left by another run is never taken for
+	// one of this run's.
+	Run string
 	// polled, when set, is called after each tick's reads are scheduled,
 	// so that a test knows Idle will wait for them.
 	polled func()
@@ -135,6 +162,13 @@ type Engine struct {
 
 	events *queue
 	stops  []func()
+
+	run    string
+	trash  func(ctx context.Context, paths []string) error
+	jobs   map[uint64]*jobRun
+	jobSeq uint64
+	// running counts the jobs running, for Close to wait for.
+	running sync.WaitGroup
 }
 
 // view is what the engine knows of a view.
@@ -194,6 +228,12 @@ func New(fsys FS, opt Options) *Engine {
 		local:   newLimiter(maxLocalReads),
 		network: newLimiter(maxNetworkReads),
 		events:  newQueue(ctx),
+		run:     opt.Run,
+		trash:   opt.Trash,
+		jobs:    map[uint64]*jobRun{},
+	}
+	if e.run == "" {
+		e.run = "0"
 	}
 	localTick, stopLocal := ticker(pollLocal)
 	networkTick, stopNetwork := ticker(pollNetwork)
@@ -204,17 +244,31 @@ func New(fsys FS, opt Options) *Engine {
 
 // Close stops the engine: no read starts after it, and no event is sent.
 // A read in a system call ends when the call does.
+//
+// The jobs running stop at their next step, and Close waits a while for
+// them to remove what they were writing: a job in a step that does not
+// end, as on a volume gone away, is not waited for past closeWait.
 func (e *Engine) Close() {
 	e.cancel()
 	for _, stop := range e.stops {
 		stop()
 	}
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	for _, vw := range e.views {
 		e.unwatch(vw)
 	}
+	e.mu.Unlock()
+	done := make(chan struct{})
+	go func() { e.running.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(closeWait):
+		e.log.Warn("quit with jobs still running")
+	}
 }
+
+// closeWait is how long Close waits for the jobs to stop.
+const closeWait = 5 * time.Second
 
 // Events is the channel the results come on, in the order they were made.
 // It is never closed; it stops sending once the engine is closed.
@@ -587,7 +641,7 @@ func (e *Engine) rename(src, dst string) error {
 	if err := policy.Rename(from, to, sid, did); err != nil {
 		return fmt.Errorf("%s: %w", to, err)
 	}
-	err = e.fs.RenameExclusive(src, dst)
+	err = e.fs.Commit(src, dst)
 	switch {
 	case errors.Is(err, fs.ErrExist) && policy.Respelled(from, to) && did.Exists:
 		return policy.ErrSpelling

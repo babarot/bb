@@ -36,6 +36,13 @@ type Engine interface {
 	// file. It may take long on a slow volume: the screen calls it from a
 	// command, never while drawing or handling a key.
 	Rename(dir, from, to string) error
+	// Start starts a job, whose states come as events; Stop stops it,
+	// Answer answers its question, and Retry starts it again for what
+	// failed, returning the new job's ID (0 when there is none).
+	Start(spec engine.JobSpec) uint64
+	Stop(id uint64)
+	Answer(id uint64, a engine.Answer)
+	Retry(id uint64) uint64
 }
 
 // Settings are what the screen takes from the config file and the
@@ -52,6 +59,9 @@ type Settings struct {
 	// Trash is the trash command of the config file, to say on the
 	// status line whether there is one.
 	Trash []string
+	// Run is the run's ID: the files this run writes for a moment are
+	// named with it, and not shown.
+	Run string
 	// Records are the log's records the log area shows; none when nil.
 	Records *logging.Records
 	// Location is the time zone times are shown in; time.Local when nil.
@@ -94,6 +104,16 @@ type Model struct {
 	drag func(y int)
 	last lastClick
 
+	// jobs are the jobs started, by ID, as their last event said, and
+	// jobOrder their IDs in the order they started. retried are those
+	// tried again; hidden the question of a job put aside, by its file.
+	jobs     map[uint64]engine.Job
+	jobOrder []uint64
+	retried  map[uint64]bool
+	hidden   map[uint64]string
+	// leftSaid are the directories where files left by bb were told of.
+	leftSaid map[string]bool
+
 	width, height int
 	// light is true once the terminal says its background is light.
 	light bool
@@ -112,6 +132,10 @@ func New(eng Engine, km keymap.Map, log *slog.Logger, set Settings) *Model {
 	m.panes = [2]*pane{newPane(leftView), newPane(rightView)}
 	m.popTop = -1
 	m.st = newStyles(m.palette())
+	m.jobs, m.retried, m.hidden, m.leftSaid = map[uint64]engine.Job{}, map[uint64]bool{}, map[uint64]string{}, map[string]bool{}
+	for _, p := range m.panes {
+		p.run = set.Run
+	}
 	return m
 }
 
@@ -163,6 +187,12 @@ func (m *Model) watchLog() tea.Cmd {
 
 // Update handles a message.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	cmd := m.update(msg)
+	m.askNext()
+	return m, cmd
+}
+
+func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -172,15 +202,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.st = newStyles(m.palette())
 	case eventMsg:
 		m.event(engine.Event(msg))
-		return m, tea.Batch(m.listen(), m.tick())
+		return tea.Batch(m.listen(), m.tick())
 	case logMsg:
-		return m, m.watchLog()
+		return m.watchLog()
 	case tickMsg:
 		m.due = time.Time{}
-		return m, m.tick()
+		return m.tick()
 	case tea.KeyPressMsg:
 		cmd := m.key(msg)
-		return m, tea.Batch(cmd, m.tick())
+		return tea.Batch(cmd, m.tick())
 	case tea.PasteMsg:
 		if m.pop != nil {
 			if sp := m.pop.spec(m); sp.text != nil {
@@ -188,23 +218,30 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case tea.MouseMsg:
-		return m, tea.Batch(m.mouse(msg), m.tick())
+		return tea.Batch(m.mouse(msg), m.tick())
 	case renamedMsg:
 		m.renamed(msg)
-		return m, m.tick()
+		return m.tick()
 	}
-	return m, nil
+	return nil
 }
 
 // event takes a result of the engine to the pane it is for. A directory
 // that could not be entered is told of, and left for the one the pane came
 // from.
 func (m *Model) event(ev engine.Event) {
+	if ev.Job != nil {
+		m.jobEvent(*ev.Job)
+		return
+	}
 	for _, p := range m.panes {
 		if p.view != ev.View {
 			continue
 		}
 		ok, failed := p.apply(ev)
+		if ok && failed == nil {
+			m.sayLeft(p)
+		}
 		if !ok || failed == nil {
 			return
 		}

@@ -42,6 +42,32 @@ type fakeEngine struct {
 	// renames are the renames asked for: dir, from, to.
 	renames   [][3]string
 	renameErr error
+	// started are the jobs started, stopped and answers what was done to
+	// them, retried the jobs tried again.
+	started []engine.JobSpec
+	stopped []uint64
+	answers map[uint64]engine.Answer
+	retried []uint64
+}
+
+func (f *fakeEngine) Start(spec engine.JobSpec) uint64 {
+	f.started = append(f.started, spec)
+	return uint64(len(f.started))
+}
+
+func (f *fakeEngine) Stop(id uint64) { f.stopped = append(f.stopped, id) }
+
+func (f *fakeEngine) Answer(id uint64, a engine.Answer) {
+	if f.answers == nil {
+		f.answers = map[uint64]engine.Answer{}
+	}
+	f.answers[id] = a
+}
+
+func (f *fakeEngine) Retry(id uint64) uint64 {
+	f.retried = append(f.retried, id)
+	f.started = append(f.started, engine.JobSpec{})
+	return uint64(len(f.started))
 }
 
 func newFakeEngine() *fakeEngine {

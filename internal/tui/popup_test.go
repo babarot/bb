@@ -108,9 +108,9 @@ func TestPalette(t *testing.T) {
 		t.Error("the second esc did not close it")
 	}
 	// An action not made yet says so.
-	press(m, "ctrl+p", "c", "o", "p", "y", "enter")
-	if !strings.Contains(screen(m), "copy: not yet") {
-		t.Errorf("copy did not refuse:\n%s", screen(m))
+	press(m, "ctrl+p", "e", "x", "t", "r", "a", "c", "t", "enter")
+	if !strings.Contains(screen(m), "extract: not yet") {
+		t.Errorf("extract did not refuse:\n%s", screen(m))
 	}
 }
 

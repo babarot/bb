@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/babarot/bb/internal/command"
 	"github.com/babarot/bb/internal/config"
 	"github.com/babarot/bb/internal/engine"
 	bbfs "github.com/babarot/bb/internal/fs"
@@ -95,7 +96,8 @@ func start(dir, cfgPath string, debug bool, stderr io.Writer) int {
 		return 1
 	}
 	defer closeLog.Close()
-	log = log.With(logging.KeyRun, logging.NewID())
+	run := logging.NewID()
+	log = log.With(logging.KeyRun, run)
 
 	cfg, km, err := setup(cfgPath, debug, os.Getenv(LevelEnv), level, log)
 	if err != nil {
@@ -110,11 +112,17 @@ func start(dir, cfgPath string, debug bool, stderr io.Writer) int {
 	}
 	log.Info("start", logging.KeyVersion, Version, "config", cfgPath, logging.KeyDir, dir, "log_level", level.Level().String())
 	home, _ := os.UserHomeDir()
-	eng := engine.New(bbfs.Disk{}, engine.Options{Log: log})
+	opt := engine.Options{Log: log, Run: run}
+	if trash := cfg.Trash.Command; len(trash) > 0 {
+		opt.Trash = func(ctx context.Context, paths []string) error {
+			return command.RunPaths(ctx, trash, paths)
+		}
+	}
+	eng := engine.New(bbfs.Disk{}, opt)
 	defer eng.Close()
 	err = tui.Run(context.Background(), eng, km, log, tui.Settings{
 		ThemeDark: cfg.Theme.Dark, ThemeLight: cfg.Theme.Light,
-		Dir: dir, Home: home, Trash: cfg.Trash.Command, Records: recs,
+		Dir: dir, Home: home, Trash: cfg.Trash.Command, Records: recs, Run: run,
 	})
 	if err != nil {
 		log.Error("the screen stopped", logging.KeyErr, err.Error())
@@ -222,6 +230,7 @@ var scopeWords = map[keymap.Scope]string{
 	keymap.ScopeConfirm:  "in a popup that asks yes or no",
 	keymap.ScopeConflict: "when a job finds a file already there",
 	keymap.ScopeInput:    "in a text box",
+	keymap.ScopeJobs:     "in the list of jobs",
 }
 
 // KeysManual is the [keys] part of the manual: every action at its default

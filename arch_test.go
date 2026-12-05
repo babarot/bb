@@ -32,10 +32,11 @@ var layers = []layer{
 	{"internal/config", 1, []string{"internal/near", "internal/theme"}, []string{"github.com/pelletier/go-toml/v2"}, "Reading the config file and reporting its mistakes where they are"},
 	{"internal/tui/keymap", 1, []string{"internal/near"}, nil, "Keys bound to actions by name"},
 	{"internal/policy", 1, []string{"internal/model"}, []string{"golang.org/x/text"}, "What a file operation may do, decided from facts alone: how a rename is done, which names a file can have"},
+	{"internal/command", 1, []string{"internal/model"}, nil, "Running the commands the config file names, such as the trash command, without a shell"},
 	{"internal/fs", 2, []string{"internal/model"}, []string{"github.com/fsnotify/fsnotify", "golang.org/x/sys/unix"}, "Reading and changing the file system: a directory's entries (getattrlistbulk on macOS), the volume a path is on, watching a directory for changes, and renaming without replacing"},
 	{"internal/engine", 3, []string{"internal/logging", "internal/model", "internal/policy"}, nil, "What bb knows of the directories on screen, and the one place that reads and changes them: generations, limits on reads at once, watches and polls, renames"},
 	{"internal/tui", 4, []string{"internal/engine", "internal/logging", "internal/model", "internal/name", "internal/policy", "internal/theme", "internal/tui/keymap", "internal/tui/statusline"}, []string{"charm.land/bubbletea/v2", "charm.land/lipgloss/v2", "github.com/charmbracelet/x/ansi"}, "The screen: the two panes, the log area, the status line, the popups and the mouse"},
-	{"internal/app", 5, []string{"internal/config", "internal/engine", "internal/fs", "internal/logging", "internal/tui", "internal/tui/keymap"}, nil, "Putting it together: flags, the config file, the log, the keymap, the engine, and starting the screen"},
+	{"internal/app", 5, []string{"internal/command", "internal/config", "internal/engine", "internal/fs", "internal/logging", "internal/tui", "internal/tui/keymap"}, nil, "Putting it together: flags, the config file, the log, the keymap, the engine, and starting the screen"},
 	{"", 6, []string{"internal/app"}, nil, "Calls app.Run"},
 }
 

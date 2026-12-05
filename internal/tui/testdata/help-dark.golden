@@ -8,17 +8,17 @@
 │▎  build.sh            │   ?              keys                           █│  812B 26-12-05 08:30  │
 │   photo.heic          │   ctrl+p         commands                       █│  2.3M 26-12-04 08:30  │
 │   README.md           │   v              preview                        █│  4.0K 26-12-04 08:30  │
-│   red^[[31m.txt       │   L              drives                         █│    5B 26-12-04 08:30  │
-│   release.tar.gz      │                                                 ││ 29.6M 26-12-04 08:30  │
-│   がぎ.txt            │ moving                                          ││   12B 26-12-04 08:30  │
+│   red^[[31m.txt       │   L              drives                         ││    5B 26-12-04 08:30  │
+│   release.tar.gz      │   J              jobs                           ││ 29.6M 26-12-04 08:30  │
+│   がぎ.txt            │                                                 ││   12B 26-12-04 08:30  │
+│                       │ moving                                          ││                       │
 │                       │   up k           up                             ││                       │
 │                       │   down j         down                           ││                       │
 │                       │   home g         top                            ││                       │
-│                       │   end G          bottom                         ││                       │
-╰───────────────────────│   pgup ctrl+u    page up                        ││────────────────── 1/9 ╯
-╭ log ──────────────────│   pgdown ctrl+d  page down                      ││───────────────────────╮
-│                       │                                                 ││                       │
-│                       │ in a pane                                       ↓│                       │
+╰───────────────────────│   end G          bottom                         ││────────────────── 1/9 ╯
+╭ log ──────────────────│   pgup ctrl+u    page up                        ││───────────────────────╮
+│                       │   pgdown ctrl+d  page down                      ││                       │
+│                       │                                                 ↓│                       │
 │                       ╰─────────────────────────────────────── esc close ╯                       │
 │                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
@@ -65,23 +65,23 @@ L9 78-100 fg=#525270 bg=#1e1e2e
 L10 0-24 fg=#525270 bg=#1e1e2e
 L10 24-28 fg=#96bfff bg=#1e1e2e
 L10 28-74 fg=#e0e4f0 bg=#1e1e2e
-L10 74-75 fg=#8888a4 bg=#1e1e2e
+L10 74-75 fg=#3b3b52 bg=#1e1e2e
 L10 75-80 fg=#96bfff bg=#1e1e2e
 L10 80-100 fg=#525270 bg=#1e1e2e
 L11 0-24 fg=#525270 bg=#1e1e2e
-L11 24-74 fg=#96bfff bg=#1e1e2e
+L11 24-28 fg=#96bfff bg=#1e1e2e
+L11 28-74 fg=#e0e4f0 bg=#1e1e2e
 L11 74-75 fg=#3b3b52 bg=#1e1e2e
 L11 75-77 fg=#96bfff bg=#1e1e2e
 L11 77-100 fg=#525270 bg=#1e1e2e
 L12 0-24 fg=#525270 bg=#1e1e2e
-L12 24-26 fg=#96bfff bg=#1e1e2e
-L12 26-74 fg=#e0e4f0 bg=#1e1e2e
+L12 24-74 fg=#96bfff bg=#1e1e2e
 L12 74-75 fg=#3b3b52 bg=#1e1e2e
 L12 75-79 fg=#96bfff bg=#1e1e2e
 L12 79-100 fg=#525270 bg=#1e1e2e
 L13 0-24 fg=#525270 bg=#1e1e2e
-L13 24-28 fg=#96bfff bg=#1e1e2e
-L13 28-74 fg=#e0e4f0 bg=#1e1e2e
+L13 24-26 fg=#96bfff bg=#1e1e2e
+L13 26-74 fg=#e0e4f0 bg=#1e1e2e
 L13 74-75 fg=#3b3b52 bg=#1e1e2e
 L13 75-99 fg=#96bfff bg=#1e1e2e
 L13 99-100 fg=#525270 bg=#1e1e2e
@@ -116,13 +116,13 @@ L18 74-75 fg=#3b3b52 bg=#1e1e2e
 L18 75-76 fg=#96bfff bg=#1e1e2e
 L18 76-100 fg=#525270 bg=#1e1e2e
 L19 0-24 fg=#525270 bg=#1e1e2e
-L19 24-74 fg=#96bfff bg=#1e1e2e
+L19 24-28 fg=#96bfff bg=#1e1e2e
+L19 28-74 fg=#e0e4f0 bg=#1e1e2e
 L19 74-75 fg=#3b3b52 bg=#1e1e2e
 L19 75-99 fg=#96bfff bg=#1e1e2e
 L19 99-100 fg=#525270 bg=#1e1e2e
 L20 0-24 fg=#525270 bg=#1e1e2e
-L20 24-26 fg=#96bfff bg=#1e1e2e
-L20 26-74 fg=#e0e4f0 bg=#1e1e2e
+L20 24-74 fg=#96bfff bg=#1e1e2e
 L20 74-75 fg=#b0b8d1 bg=#1e1e2e
 L20 75-99 fg=#96bfff bg=#1e1e2e
 L20 99-100 fg=#525270 bg=#1e1e2e

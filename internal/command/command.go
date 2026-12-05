@@ -1,0 +1,116 @@
+// Package command runs the programs the config file names, such as the
+// trash command. It is the one package that starts other programs: bb's
+// own code names no other tool. A command runs without a shell, so a name
+// with a space or a quote in it is one argument, as it is on disk.
+package command
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"slices"
+	"strings"
+
+	"github.com/babarot/bb/internal/model"
+)
+
+// PathsPlaceholder is the argument that becomes the paths, one argument
+// each.
+const PathsPlaceholder = "{paths}"
+
+// argLimit is how many bytes of arguments one run is given: the paths are
+// split into runs below it. The systems allow more (1 MiB on macOS, 2 MiB
+// on Linux, with the environment), but Linux also caps one argument at
+// 128 KiB, and the environment takes its part, so this stays well under.
+const argLimit = 128 << 10
+
+// Batches are the argument lists that run argv for paths: argv with
+// PathsPlaceholder replaced by the paths, split into lists whose bytes stay
+// under limit. It fails when argv has no PathsPlaceholder, or when one
+// path alone does not fit.
+func Batches(argv, paths []string, limit int) ([][]string, error) {
+	at := slices.Index(argv, PathsPlaceholder)
+	if at < 0 {
+		return nil, fmt.Errorf("the command has no %s argument", PathsPlaceholder)
+	}
+	fixed := 0
+	for i, a := range argv {
+		if i != at {
+			fixed += len(a) + 1
+		}
+	}
+	var out [][]string
+	var cur []string
+	size := fixed
+	flush := func() {
+		if len(cur) == 0 {
+			return
+		}
+		args := slices.Concat(argv[:at], cur, argv[at+1:])
+		out = append(out, args)
+		cur, size = nil, fixed
+	}
+	for _, p := range paths {
+		n := len(p) + 1
+		if fixed+n > limit {
+			return nil, fmt.Errorf("%s: too long for one command line", p)
+		}
+		if size+n > limit {
+			flush()
+		}
+		cur = append(cur, p)
+		size += n
+	}
+	flush()
+	return out, nil
+}
+
+// RunPaths runs argv for paths, in as many runs as their length needs. It
+// returns an error for each run that failed, as a *model.PathsError naming
+// that run's paths, joined.
+func RunPaths(ctx context.Context, argv, paths []string) error {
+	if len(argv) == 0 {
+		return errors.New("no command is set")
+	}
+	batches, err := Batches(argv, paths, argLimit)
+	if err != nil {
+		return &model.PathsError{Paths: paths, Err: err}
+	}
+	var errs []error
+	at := slices.Index(argv, PathsPlaceholder)
+	for _, args := range batches {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(append(errs, err)...)
+		}
+		batch := args[at : len(args)-(len(argv)-at-1)]
+		if err := Run(ctx, args); err != nil {
+			errs = append(errs, &model.PathsError{Paths: slices.Clone(batch), Err: err})
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// Run runs args, the program then its arguments, and waits for it. Its
+// error says the last lines the program wrote to stderr.
+func Run(ctx context.Context, args []string) error {
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if msg := lastLines(stderr.String(), 3); msg != "" {
+			return fmt.Errorf("%s: %w: %s", args[0], err, msg)
+		}
+		return fmt.Errorf("%s: %w", args[0], err)
+	}
+	return nil
+}
+
+func lastLines(s string, n int) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, " / ")
+}
