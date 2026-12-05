@@ -56,6 +56,8 @@ type disk struct {
 	exchangeErr error
 	// noWatch makes Watch fail.
 	noWatch bool
+	// copyCtx is the context of the last file written.
+	copyCtx context.Context
 	// commitErr, when it gives an error for a commit, makes the commit
 	// fail with it, moving nothing.
 	commitErr func(from, to string) error
@@ -150,6 +152,9 @@ func (d *disk) Mkdir(path string) error {
 }
 
 func (d *disk) CopyFile(ctx context.Context, src, tmp string, progress func(int64)) (model.CopyResult, error) {
+	d.mu.Lock()
+	d.copyCtx = ctx
+	d.mu.Unlock()
 	res, err := d.Disk.CopyFile(ctx, src, tmp, progress)
 	if err == nil && d.afterCopy != nil {
 		d.afterCopy(src, tmp)

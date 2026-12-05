@@ -243,3 +243,22 @@ func TestAnEndedJobRereadsWhatItChanged(t *testing.T) {
 	e.Start(engine.JobSpec{Kind: engine.JobCopy, Sources: []string{filepath.Join(src, "a")}, Dest: dst})
 	listing(true)
 }
+
+// A job that ends lets its context go: it is not kept until bb quits.
+func TestAnEndedJobLetsItsContextGo(t *testing.T) {
+	src, dst := dirs(t)
+	write(t, filepath.Join(src, "a"), "a")
+	d := &disk{}
+	j := run(t, d, engine.JobSpec{Kind: engine.JobCopy, Sources: []string{filepath.Join(src, "a")}, Dest: dst}, nil)
+	if j.State != engine.JobDone {
+		t.Fatalf("state %v, failed %s", j.State, failed(j))
+	}
+	d.mu.Lock()
+	ctx := d.copyCtx
+	d.mu.Unlock()
+	select {
+	case <-ctx.Done():
+	case <-time.After(5 * time.Second):
+		t.Error("the context of an ended job is not cancelled")
+	}
+}

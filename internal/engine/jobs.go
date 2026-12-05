@@ -285,7 +285,8 @@ func (e *Engine) Retry(id uint64) uint64 {
 	return e.Start(spec)
 }
 
-// Jobs are the jobs not ended, and those ended that are not let go.
+// Jobs are the jobs, ended or not: an ended one stays until bb quits,
+// for the list of jobs and for a retry.
 func (e *Engine) Jobs() []Job {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -297,20 +298,6 @@ func (e *Engine) Jobs() []Job {
 	}
 	slices.SortFunc(js, func(a, b Job) int { return int(a.ID) - int(b.ID) })
 	return js
-}
-
-// Forget lets an ended job go.
-func (e *Engine) ForgetJob(id uint64) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if j := e.jobs[id]; j != nil && !j.running {
-		j.mu.Lock()
-		ended := j.state.Ended()
-		j.mu.Unlock()
-		if ended {
-			delete(e.jobs, id)
-		}
-	}
 }
 
 // sendJob sends the job's state; progress at most a few times a second,
@@ -419,6 +406,9 @@ func (j *jobRun) run() {
 	}
 	e.startWaiting()
 	e.mu.Unlock()
+	// Its context is let go of by the engine's: kept, an ended job would
+	// hold on to it until bb quits.
+	j.cancel()
 }
 
 // dirs are the directories the job changes: the destination, and the
