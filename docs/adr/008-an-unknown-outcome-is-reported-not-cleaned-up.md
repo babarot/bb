@@ -1,0 +1,32 @@
+# ADR-008: An unknown outcome is reported, not cleaned up
+
+## Status
+
+Accepted
+
+## Context
+
+On NFS and SMB, a rename can take effect on the server while its reply is lost, so the client gets an error for a step that happened. A job that cleans up after such an error (undoing a swap, removing what it set aside) or tries the step again can act on files that are no longer where it believes, and remove the wrong one.
+
+A copy also takes long and passes through many states, so a job resumed after bb exits cannot easily be known to be right.
+
+## Decision
+
+- A step ends in success, failure, or an unknown outcome. The outcome is unknown when the step returns an error that does not tell whether it took effect (the list is in [write.go](../../internal/fs/write.go)) and any volume the job touches is a network one ([ADR-004](004-the-volume-of-a-path-comes-from-the-mount-table.md)): the destination, the parent of a new directory, the source of a move or a delete. On a local disk, the same error is a failure.
+- After an unknown outcome the job stops as unsure. It cleans nothing up, undoes no swap, and is not tried again; it says what is where.
+- A job the user stops ends at the next step boundary and removes its temporary file; a commit already started is waited for. A file written to its temporary name and not yet committed is removed. A stopped job is not tried again.
+- Retrying a failed job runs only its failed steps, and decides each again from the files as they are now.
+- Jobs are not resumed at the next start. Temporary and set-aside names (`.bb-tmp-`, `.bb-old-`) left by another run are marked in the listing as left by bb, and the user decides what to do with them. Those of the running bb are hidden.
+- Quitting while jobs run asks first. On quit, bb waits a bounded time for jobs to stop and remove their temporary files.
+
+[jobs_test.go](../../internal/engine/jobs_test.go) holds these rules, including a swap whose outcome is not known, which removes nothing.
+
+## Alternatives
+
+- Treating every error as a failure that can be retried. A step that took effect would be made again and could act on another file.
+- Resuming jobs at the next start. Being sure that a half-done copy is resumed right costs more than the user starting it again.
+
+## Consequences
+
+- After an unknown outcome the user sorts out the files, guided by what the job reported.
+- An empty file or directory left at a real name by [ADR-009](009-without-an-exclusive-rename-a-held-name-narrows-the-window.md)'s way cannot be told from the user's own, and is not marked.
