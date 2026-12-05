@@ -123,7 +123,7 @@ var settings = []setting{
 	{Key: "trash.command", Kind: commandKind{}, Value: func(f File) any { return f.Trash.Command }, Example: `["gomi", "{paths}"]`,
 		Doc: `The command that sends files to the trash, and its arguments. {paths} becomes the paths, one argument each. It is run without a shell. With none set, the trash key does nothing but say so: deleting instead could not be undone.`},
 	{Key: "search.migemo_dict", Kind: offPathKind{}, Value: func(f File) any { return f.Search.MigemoDict },
-		Doc: `A migemo dictionary, so that a search typed in romaji finds Japanese names, or "off".`},
+		Doc: `A migemo dictionary, so that a search typed in romaji finds Japanese names, or "off". It is C/Migemo's migemo-dict in UTF-8, which the cmigemo package installs (share/migemo/utf-8/migemo-dict); ~ is the home directory.`},
 	{Key: "theme.dark", Kind: enumKind{theme.Names()}, Value: func(f File) any { return f.Theme.Dark },
 		Doc: `The theme on a dark terminal background.`},
 	{Key: "theme.light", Kind: enumKind{theme.Names()}, Value: func(f File) any { return f.Theme.Light },

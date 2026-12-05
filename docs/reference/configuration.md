@@ -34,7 +34,7 @@ Searching the names in a pane as they are typed.
 
 path, or `"off"` · Default: `"off"`
 
-A migemo dictionary, so that a search typed in romaji finds Japanese names, or "off".
+A migemo dictionary, so that a search typed in romaji finds Japanese names, or "off". It is C/Migemo's migemo-dict in UTF-8, which the cmigemo package installs (share/migemo/utf-8/migemo-dict); ~ is the home directory.
 
 ## [theme]
 

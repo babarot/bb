@@ -1,0 +1,95 @@
+package migemo
+
+import (
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+const dict = `;; a comment
+かんじ	漢字	感じ
+かんじゃ	患者
+きって	切手
+しゃしん	写真
+とうきょう	東京
+`
+
+func TestToHiragana(t *testing.T) {
+	for _, tt := range []struct{ in, kana, rest string }{
+		{"kanji", "かんじ", ""},
+		{"kitte", "きって", ""},
+		// A last n may start な or be ん: it is left for the completions.
+		{"shashin", "しゃし", "n"},
+		{"toukyou", "とうきょう", ""},
+		{"kan", "か", "n"},
+		{"ky", "", "ky"},
+		{"ka-do", "かーど", ""},
+		{"2024nenn", "2024ねん", ""},
+	} {
+		kana, rest := toHiragana(tt.in)
+		if kana != tt.kana || rest != tt.rest {
+			t.Errorf("toHiragana(%q) = %q, %q, want %q, %q", tt.in, kana, rest, tt.kana, tt.rest)
+		}
+	}
+}
+
+func TestMatch(t *testing.T) {
+	d, err := Load(strings.NewReader(dict))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		query, name string
+		want        bool
+	}{
+		{"kanji", "漢字テスト.txt", true},
+		{"kanji", "かんじ.md", true},
+		{"kanji", "カンジ.md", true},
+		{"kan", "患者リスト", true}, // かんじゃ starts with かん
+		{"kan", "写真", false},
+		{"sha", "写真.jpg", true},
+		{"kitte", "切手.png", true},
+		{"READ", "readme.md", true},
+		{"tokyo", "東京", false}, // とうきょう, not ときょ
+		{"toukyou", "東京", true},
+		{"写真", "写真.jpg", true},
+		{"", "anything", false},
+	} {
+		if got := Compile(d, tt.query).Match(tt.name); got != tt.want {
+			t.Errorf("%q in %q: %v, want %v", tt.query, tt.name, got, tt.want)
+		}
+	}
+	// Without a dictionary, kana still match.
+	if !Compile(nil, "kanji").Match("カンジ") || Compile(nil, "kanji").Match("漢字") {
+		t.Error("without a dictionary")
+	}
+}
+
+// The dictionary of C/Migemo loads, and one letter, which starts the
+// most readings, compiles in time.
+func TestRealDict(t *testing.T) {
+	path := os.Getenv("BB_MIGEMO_DICT")
+	if path == "" {
+		t.Skip("BB_MIGEMO_DICT is not set")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	start := time.Now()
+	d, err := Load(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%d readings in %v", d.Len(), time.Since(start))
+	start = time.Now()
+	Compile(d, "k")
+	if took := time.Since(start); took > 100*time.Millisecond {
+		t.Errorf("k compiled in %v", took)
+	}
+	if !Compile(d, "kanji").Match("漢字") {
+		t.Error("漢字 is not found")
+	}
+}

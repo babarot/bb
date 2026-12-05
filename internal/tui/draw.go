@@ -96,6 +96,8 @@ func (m *Model) frame() (string, *tea.Cursor) {
 		m.box = m.drawPopup()
 		layers = append(layers, lipgloss.NewLayer(strings.Join(m.box.lines, "\n")).ID(layerPopup).X(m.box.x).Y(m.box.y).Z(2))
 		cur = m.box.cursor
+	} else if m.search != nil && m.height > 1 {
+		_, cur = m.searchLine()
 	}
 	m.comp = lipgloss.NewCompositor(layers...)
 	// A canvas the size of the screen: what would reach past it, such as a
@@ -358,10 +360,17 @@ func (m *Model) drawRow(p *pane, active bool, i int, c columns, w int) line {
 		l.add(bg, strings.Repeat(" ", max(c.name-ansi.StringWidth(n)-len(tag), 0)))
 	} else {
 		ns := on(m.kindStyle(r.Entry))
+		if active && m.matches(r) {
+			ns = on(m.st.match)
+		}
 		if isCur && active {
 			ns = ns.Bold(true)
 		}
-		l.add(ns, fit(shown, c.name))
+		// The name alone in its style, so that an underline stops at it.
+		n := fit(shown, c.name)
+		text := strings.TrimRight(n, " ")
+		l.add(ns, text)
+		l.add(bg, n[len(text):])
 	}
 	if c.size > 0 {
 		size := "-"
@@ -547,6 +556,10 @@ func (m *Model) logLine(r logging.Record) line {
 // status is the last line: what the status line says at the left, the
 // active pane's volume, the trash command and the help key at the right.
 func (m *Model) status() string {
+	if m.search != nil {
+		s, _ := m.searchLine()
+		return s
+	}
 	p := m.panes[m.active]
 	var right []string
 	if p.loaded && p.vol.FSType != "" {
@@ -712,6 +725,8 @@ type styles struct {
 	// fgSGR and bgSGR set the text color and the background, for text
 	// with escapes of its own.
 	fgSGR, bgSGR string
+	// match is a name the search being typed finds.
+	match lipgloss.Style
 }
 
 func newStyles(p theme.Palette) styles {
@@ -719,6 +734,7 @@ func newStyles(p theme.Palette) styles {
 	base := lipgloss.NewStyle().Background(c(p.Base)).Foreground(c(p.Text))
 	fg := func(col string) lipgloss.Style { return base.Foreground(c(col)) }
 	return styles{
+		match:       fg(p.Yellow).Underline(true),
 		fgSGR:       sgrColor(38, p.Text),
 		bgSGR:       sgrColor(48, p.Base),
 		base:        base,

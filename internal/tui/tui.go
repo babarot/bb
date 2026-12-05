@@ -17,6 +17,7 @@ import (
 
 	"github.com/babarot/bb/internal/engine"
 	"github.com/babarot/bb/internal/logging"
+	"github.com/babarot/bb/internal/migemo"
 	"github.com/babarot/bb/internal/name"
 	"github.com/babarot/bb/internal/theme"
 	"github.com/babarot/bb/internal/tui/keymap"
@@ -69,6 +70,8 @@ type Settings struct {
 	// PreviewSplit puts the preview below both panes ([preview] position
 	// "split"), instead of in place of the other pane.
 	PreviewSplit bool
+	// Migemo loads the migemo dictionary; nil when there is none.
+	Migemo func() (*migemo.Dict, error)
 	// NoPlaceholders says the terminal answers the kitty graphics query
 	// but does not draw its placeholders, as WezTerm: images are drawn
 	// with half blocks there.
@@ -124,6 +127,16 @@ type Model struct {
 	hidden   map[uint64]string
 	// leftSaid are the directories where files left by bb were told of.
 	leftSaid map[string]bool
+
+	// search is the search being typed; lastQuery the last one done, for
+	// search_next. dict is the migemo dictionary once loaded, and match
+	// the matcher of matchQuery with matchDict.
+	search     *searchState
+	lastQuery  string
+	dict       *migemo.Dict
+	match      *migemo.Matcher
+	matchQuery string
+	matchDict  *migemo.Dict
 
 	// preview is the preview, view the viewer when it is open.
 	preview previewState
@@ -185,7 +198,7 @@ func (m *Model) Init() tea.Cmd {
 	for _, p := range m.panes {
 		p.open(m.eng, m.set.Dir, "", "")
 	}
-	cmds := []tea.Cmd{m.listen(), m.watchLog(), tea.Raw(terminalQuery)}
+	cmds := []tea.Cmd{m.listen(), m.watchLog(), tea.Raw(terminalQuery), m.loadMigemo()}
 	if m.set.ThemeDark != m.set.ThemeLight {
 		cmds = append(cmds, tea.RequestBackgroundColor)
 	}
@@ -251,6 +264,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.previewed(msg)
 	case encodedMsg:
 		m.encoded(msg)
+	case migemoMsg:
+		m.migemoLoaded(msg)
 	default:
 		m.terminalAnswer(msg)
 	}

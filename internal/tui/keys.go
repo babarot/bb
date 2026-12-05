@@ -26,6 +26,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.view != nil {
 		return m.viewerKey(k)
 	}
+	if m.search != nil {
+		return m.searchKey(msg)
+	}
 	for _, s := range []keymap.Scope{keymap.ScopeGlobal, keymap.ScopeNav, keymap.ScopePane} {
 		for _, a := range m.km.Actions(s) {
 			if m.km.Matches(a, k) {
@@ -75,6 +78,10 @@ func (m *Model) do(a keymap.Action) tea.Cmd {
 			}
 			p.moveTo(p.cursor + 1)
 		}
+	case "search":
+		m.startSearch()
+	case "search_next":
+		m.searchNext()
 	case "preview":
 		m.preview.on = !m.preview.on
 		if !m.preview.on {

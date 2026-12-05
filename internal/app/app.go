@@ -21,6 +21,7 @@ import (
 	"github.com/babarot/bb/internal/engine"
 	bbfs "github.com/babarot/bb/internal/fs"
 	"github.com/babarot/bb/internal/logging"
+	"github.com/babarot/bb/internal/migemo"
 	"github.com/babarot/bb/internal/tui"
 	"github.com/babarot/bb/internal/tui/keymap"
 )
@@ -124,6 +125,7 @@ func start(dir, cfgPath string, debug bool, stderr io.Writer) int {
 		ThemeDark: cfg.Theme.Dark, ThemeLight: cfg.Theme.Light,
 		Dir: dir, Home: home, Trash: cfg.Trash.Command, Records: recs, Run: run,
 		PreviewSplit: cfg.Preview.Position == "split",
+		Migemo:       migemoLoader(cfg.Search.MigemoDict, home),
 		// WezTerm answers the kitty graphics query but does not draw the
 		// placeholders; a multiplexer may set TERM_PROGRAM to itself.
 		NoPlaceholders: os.Getenv("TERM_PROGRAM") == "WezTerm" || os.Getenv("WEZTERM_PANE") != "",
@@ -290,4 +292,23 @@ func capitalize(s string) string {
 		return s
 	}
 	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// migemoLoader loads the migemo dictionary at path, with ~ for home; nil
+// when it is off.
+func migemoLoader(path, home string) func() (*migemo.Dict, error) {
+	if path == config.Off || path == "" {
+		return nil
+	}
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		path = filepath.Join(home, path[1:])
+	}
+	return func() (*migemo.Dict, error) {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		return migemo.Load(f)
+	}
 }
