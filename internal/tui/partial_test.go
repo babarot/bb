@@ -71,3 +71,20 @@ func TestViewerSizeLater(t *testing.T) {
 		t.Errorf("size %d later %v:\n%s", m.view.size, m.view.sizeLater, screen(m))
 	}
 }
+
+// A read of the viewer's file that ends after a later one is not shown.
+func TestViewerLateRead(t *testing.T) {
+	m, f := loaded(t)
+	f.files = map[string][]byte{"/home/me/src/bb/README.md": []byte("new")}
+	onto(t, m, "README.md")
+	press(m, "enter")
+	settle(m)
+	if m.view == nil {
+		t.Fatal("no viewer")
+	}
+	m.view.gen++
+	m.previewed(peekedMsg{viewer: true, gen: m.view.gen - 1, s: &shown{path: m.view.path, lines: []string{"old"}}})
+	if !strings.HasSuffix(m.view.path, "README.md") || strings.Contains(screen(m), "old") {
+		t.Errorf("an earlier read was shown:\n%s", screen(m))
+	}
+}

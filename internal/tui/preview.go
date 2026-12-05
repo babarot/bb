@@ -252,12 +252,14 @@ func (m *Model) syncPreview() tea.Cmd {
 	if v := m.view; v != nil && v.sizeLater {
 		if r, ok := m.rowAt(v.path); ok && !r.pending {
 			v.size, v.sizeLater = r.Size, false
-			cmds = append(cmds, m.peek(v.ctx, v.path, v.size, viewerHead, 0, true))
+			v.gen++
+			cmds = append(cmds, m.peek(v.ctx, v.path, v.size, viewerHead, v.gen, true))
 		}
 	}
 	if v := m.view; v != nil && v.cur != nil && v.cur.kind == preview.KindText && v.cur.light != m.light && !v.rereading {
 		v.rereading = true
-		cmds = append(cmds, m.peek(v.ctx, v.path, v.size, viewerHead, 0, true))
+		v.gen++
+		cmds = append(cmds, m.peek(v.ctx, v.path, v.size, viewerHead, v.gen, true))
 	}
 	// One image at most is on the screen: the viewer's, else the
 	// preview's.
@@ -277,7 +279,8 @@ func (m *Model) syncPreview() tea.Cmd {
 // previewed takes a file's head that was read.
 func (m *Model) previewed(msg peekedMsg) {
 	if msg.viewer {
-		if m.view != nil && m.view.path == msg.s.path {
+		// Only the latest read of the file: an earlier one may end later.
+		if m.view != nil && m.view.path == msg.s.path && msg.gen == m.view.gen {
 			m.view.cur, m.view.rereading = msg.s, false
 		}
 		return

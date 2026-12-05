@@ -30,6 +30,8 @@ type viewState struct {
 	// sizeLater says the file was opened from a row whose size was still
 	// being read: it is read again when the row has it.
 	sizeLater bool
+	// gen numbers the reads of the file; only the latest is shown.
+	gen       uint64
 	ctx       context.Context
 	cancel    context.CancelFunc
 	cur       *shown
