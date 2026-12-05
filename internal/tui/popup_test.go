@@ -519,3 +519,15 @@ func TestTinyPopups(t *testing.T) {
 		}
 	}
 }
+
+// A cursor never moved goes with the file renamed under it too.
+func TestRenameWithTheCursorNotMoved(t *testing.T) {
+	m, f := loaded(t)
+	press(m, "r", "ctrl+w", "z", "z", "z", "enter") // docs, where the cursor starts
+	es := fixture()
+	es[0].Name = "zzz"
+	result(m, f, leftView, es...)
+	if got := cursorName(m, 0); got != "zzz" {
+		t.Errorf("the cursor is on %q", got)
+	}
+}

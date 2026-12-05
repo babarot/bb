@@ -223,6 +223,11 @@ func (m *Model) renaming(r *renamePopup, on bool) {
 		}
 		if on {
 			p.renaming[r.inode] = true
+			// A cursor not moved yet keeps its row as rows come; on the
+			// file renamed, it is to go with it instead.
+			if p.cursorName == r.from {
+				p.touched = true
+			}
 		} else {
 			delete(p.renaming, r.inode)
 		}
