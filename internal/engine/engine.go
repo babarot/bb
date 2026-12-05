@@ -18,6 +18,9 @@ package engine
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io/fs"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -26,6 +29,7 @@ import (
 
 	"github.com/babarot/bb/internal/logging"
 	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/bb/internal/policy"
 )
 
 // FS is what the engine reads the disk through.
@@ -38,6 +42,12 @@ type FS interface {
 	// which has entries entries, until stop is called. An error means the
 	// directory is read again at an interval instead.
 	Watch(path string, entries int) (changes <-chan struct{}, stop func(), err error)
+	// Identify says what is at path, without following a link.
+	Identify(path string) (model.Identity, error)
+	// RenameExclusive renames only when nothing is at to, checked in the
+	// same step; Rename replaces what is there.
+	RenameExclusive(from, to string) error
+	Rename(from, to string) error
 }
 
 // View is a place on screen that shows a directory, numbered by the
@@ -535,6 +545,57 @@ func (e *Engine) watch(v View, gen uint64, path string, entries int) {
 			}
 		}
 	}
+}
+
+// Rename renames the entry from in dir to to, as policy decides: never onto
+// another file. It logs the rename with its paths, and reads dir again for
+// the views that show it. It runs on the caller's goroutine, which the
+// screen keeps apart from its own.
+func (e *Engine) Rename(dir, from, to string) error {
+	if err := policy.CheckName(to); err != nil {
+		return err
+	}
+	src, dst := filepath.Join(dir, from), filepath.Join(dir, to)
+	release := e.Hold(dir)
+	err := e.rename(src, dst)
+	release()
+	if err != nil {
+		e.log.Warn("rename failed", logging.KeyOp, "rename", logging.KeyPaths, src, logging.KeyTo, dst, logging.KeyErr, err.Error())
+		return err
+	}
+	e.log.Info("renamed", logging.KeyOp, "rename", logging.KeyPaths, src, logging.KeyTo, dst)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for v, vw := range e.views {
+		if vw.path == filepath.Clean(dir) {
+			e.schedule(v, vw, prioUser)
+		}
+	}
+	return nil
+}
+
+func (e *Engine) rename(src, dst string) error {
+	sid, err := e.fs.Identify(src)
+	if err != nil {
+		return err
+	}
+	did, err := e.fs.Identify(dst)
+	if err != nil {
+		return err
+	}
+	how, err := policy.Rename(sid, did)
+	if err != nil {
+		return fmt.Errorf("%s: %w", filepath.Base(dst), err)
+	}
+	if how == policy.InPlace {
+		return e.fs.Rename(src, dst)
+	}
+	err = e.fs.RenameExclusive(src, dst)
+	if errors.Is(err, fs.ErrExist) {
+		// Made there since it was looked at.
+		return fmt.Errorf("%s: %w", filepath.Base(dst), policy.ErrExists)
+	}
+	return err
 }
 
 // poll reads the directories on screen that are not watched again at each

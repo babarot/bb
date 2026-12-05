@@ -201,3 +201,37 @@ func TestWatchEndsWhenTheDirectoryGoes(t *testing.T) {
 		}
 	}
 }
+
+// An exclusive rename never replaces what is at the destination; a rename
+// in place changes only the spelling.
+func TestRenameExclusive(t *testing.T) {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	for _, p := range []string{a, b} {
+		if err := os.WriteFile(p, []byte(p), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := Disk{}.RenameExclusive(a, b)
+	if errors.Is(err, errors.ErrUnsupported) {
+		t.Skip("no exclusive rename here")
+	}
+	if !errors.Is(err, iofs.ErrExist) {
+		t.Fatalf("onto b: %v", err)
+	}
+	if got, _ := os.ReadFile(b); string(got) != b {
+		t.Fatal("b was replaced")
+	}
+	c := filepath.Join(dir, "c")
+	if err := (Disk{}).RenameExclusive(a, c); err != nil {
+		t.Fatal(err)
+	}
+	ida, _ := Disk{}.Identify(a)
+	idc, _ := Disk{}.Identify(c)
+	if ida.Exists || !idc.Exists || idc.Kind != model.KindFile {
+		t.Errorf("after the rename: a %+v, c %+v", ida, idc)
+	}
+	if err := (Disk{}).Rename(c, filepath.Join(dir, "C")); err != nil {
+		t.Fatal(err)
+	}
+}

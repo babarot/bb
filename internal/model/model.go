@@ -70,3 +70,17 @@ type Listing struct {
 	Entries []Entry
 	ReadAt  time.Time
 }
+
+// Identity is what tells one file from another: the device and the inode
+// of a path, as Lstat says, and its kind. Exists is false when nothing is
+// at the path.
+type Identity struct {
+	Exists   bool
+	Kind     Kind
+	Dev, Ino uint64
+}
+
+// Same reports whether a and b are the same file.
+func (a Identity) Same(b Identity) bool {
+	return a.Exists && b.Exists && a.Dev == b.Dev && a.Ino == b.Ino
+}

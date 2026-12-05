@@ -15,9 +15,10 @@ bb is split into layers. A package imports only packages of lower layers, and on
 | 0 | `internal/tui/statusline` | What the status line shows, and for how long | - | - |
 | 1 | `internal/config` | Reading the config file and reporting its mistakes where they are | `internal/near`, `internal/theme` | `github.com/pelletier/go-toml/v2` |
 | 1 | `internal/tui/keymap` | Keys bound to actions by name | `internal/near` | - |
-| 2 | `internal/fs` | Reading the file system: a directory's entries (getattrlistbulk on macOS), the volume a path is on, and watching a directory for changes | `internal/model` | `github.com/fsnotify/fsnotify`, `golang.org/x/sys/unix` |
-| 3 | `internal/engine` | What bb knows of the directories on screen, and the one place that reads them: generations, limits on reads at once, watches and polls | `internal/logging`, `internal/model` | - |
-| 4 | `internal/tui` | The screen: the two panes, the log area and the status line | `internal/engine`, `internal/logging`, `internal/model`, `internal/name`, `internal/theme`, `internal/tui/keymap`, `internal/tui/statusline` | `charm.land/bubbletea/v2`, `charm.land/lipgloss/v2`, `github.com/charmbracelet/x/ansi` |
+| 1 | `internal/policy` | What a file operation may do, decided from facts alone: how a rename is done, which names a file can have | `internal/model` | - |
+| 2 | `internal/fs` | Reading and changing the file system: a directory's entries (getattrlistbulk on macOS), the volume a path is on, watching a directory for changes, and renaming without replacing | `internal/model` | `github.com/fsnotify/fsnotify`, `golang.org/x/sys/unix` |
+| 3 | `internal/engine` | What bb knows of the directories on screen, and the one place that reads and changes them: generations, limits on reads at once, watches and polls, renames | `internal/logging`, `internal/model`, `internal/policy` | - |
+| 4 | `internal/tui` | The screen: the two panes, the log area, the status line, the popups and the mouse | `internal/engine`, `internal/logging`, `internal/model`, `internal/name`, `internal/policy`, `internal/theme`, `internal/tui/keymap`, `internal/tui/statusline` | `charm.land/bubbletea/v2`, `charm.land/lipgloss/v2`, `github.com/charmbracelet/x/ansi` |
 | 5 | `internal/app` | Putting it together: flags, the config file, the log, the keymap, the engine, and starting the screen | `internal/config`, `internal/engine`, `internal/fs`, `internal/logging`, `internal/tui`, `internal/tui/keymap` | - |
 | 6 | `main` | Calls app.Run | `internal/app` | - |
 

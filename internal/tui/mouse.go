@@ -1,0 +1,227 @@
+package tui
+
+import (
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+// The mouse is always on. What is under the pointer is asked of the
+// layers last drawn (frame), so that a click lands on what is drawn there.
+
+// doubleClick is the longest time between the two clicks of a double
+// click; wheelLines how many lines a turn of the wheel scrolls. They are
+// constants: there is no right value that differs by person.
+const (
+	doubleClick = 400 * time.Millisecond
+	wheelLines  = 3
+)
+
+// scroller is something that scrolls and has a scrollbar: a list of room
+// rows showing total rows from first, which set moves.
+type scroller struct {
+	first, room, total int
+	set                func(first int)
+}
+
+// lastClick is the last click on a row, for a double click.
+type lastClick struct {
+	at       time.Time
+	pane     int
+	row      int
+	occupied bool
+}
+
+// mouse handles a mouse message.
+func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
+	mo := msg.Mouse()
+	switch msg.(type) {
+	case tea.MouseClickMsg:
+		if mo.Button == tea.MouseLeft {
+			return m.click(mo.X, mo.Y)
+		}
+	case tea.MouseMotionMsg:
+		if m.drag != nil {
+			m.drag(mo.Y)
+		}
+	case tea.MouseReleaseMsg:
+		m.drag = nil
+	case tea.MouseWheelMsg:
+		switch mo.Button {
+		case tea.MouseWheelUp:
+			m.wheel(mo.X, mo.Y, -wheelLines)
+		case tea.MouseWheelDown:
+			m.wheel(mo.X, mo.Y, wheelLines)
+		}
+	}
+	return nil
+}
+
+// hit is the layer under (x, y), and the point inside it.
+func (m *Model) hit(x, y int) (id string, lx, ly int) {
+	if m.comp == nil {
+		m.frame()
+	}
+	if m.comp == nil {
+		return "", 0, 0
+	}
+	h := m.comp.Hit(x, y)
+	if h.Empty() {
+		return "", 0, 0
+	}
+	b := h.Bounds()
+	return h.ID(), x - b.Min.X, y - b.Min.Y
+}
+
+// click handles a left click. With a popup open, a click outside it closes
+// it, as esc does, and reaches nothing behind it.
+func (m *Model) click(x, y int) tea.Cmd {
+	id, lx, ly := m.hit(x, y)
+	if m.pop != nil {
+		if id != layerPopup {
+			m.closePopup()
+			return nil
+		}
+		return m.popupClick(lx, ly)
+	}
+	for i, pid := range layerPanes {
+		if id == pid {
+			return m.paneClick(i, lx, ly)
+		}
+	}
+	return nil
+}
+
+// paneClick handles a click at (x, y) inside pane i: it takes the keys;
+// a row gets the cursor, and a second click on it soon after opens it;
+// the scrollbar scrolls.
+func (m *Model) paneClick(i, x, y int) tea.Cmd {
+	m.active = i
+	p := m.panes[i]
+	room := m.listRoom()
+	if y < 2 || y >= 2+room {
+		return nil
+	}
+	w := m.width / 2
+	if i == 1 {
+		w = m.width - w
+	}
+	if x == w-2 {
+		m.scrollbarClick(m.paneScroller(p, room), y-2, 1+y)
+		return nil
+	}
+	row := p.top + y - 2
+	if row >= len(p.rows()) {
+		return nil
+	}
+	now := m.now()
+	double := m.last.occupied && m.last.pane == i && m.last.row == row && now.Sub(m.last.at) <= doubleClick
+	m.last = lastClick{at: now, pane: i, row: row, occupied: !double}
+	p.moveTo(row)
+	if double {
+		m.enter(p)
+	}
+	return nil
+}
+
+// paneScroller is p's list as a scroller: moving it keeps the cursor on a
+// row shown.
+func (m *Model) paneScroller(p *pane, room int) scroller {
+	return scroller{first: p.top, room: room, total: len(p.rows()), set: func(first int) {
+		p.top = max(0, min(first, len(p.rows())-room))
+		if p.cursor < p.top || p.cursor >= p.top+room {
+			p.moveTo(max(p.top, min(p.cursor, p.top+room-1)))
+		}
+	}}
+}
+
+// scrollbarClick handles a click on row r of a scrollbar, at row y of the
+// screen: ↑ and ↓ move by a line; on the track the thumb's middle goes
+// where it is clicked, and follows the pointer while the button is held.
+func (m *Model) scrollbarClick(s scroller, r, y int) {
+	if s.total <= s.room || s.room < 3 {
+		return
+	}
+	switch r {
+	case 0:
+		s.set(s.first - 1)
+	case s.room - 1:
+		s.set(s.first + 1)
+	default:
+		length := s.room - 2
+		span := max(length-1, 1)
+		at := func(t int) {
+			t = max(0, min(t, length-1))
+			s.set((t*(s.total-s.room) + span/2) / span)
+		}
+		at(r - 1)
+		m.drag = func(to int) { at(r - 1 + to - y) }
+	}
+}
+
+// wheel scrolls what is under (x, y) by d lines: the popup open, or the
+// pane under the pointer.
+func (m *Model) wheel(x, y, d int) {
+	id, _, _ := m.hit(x, y)
+	if m.pop != nil {
+		if id == layerPopup {
+			if s := m.popupScroller(m.pop.spec(m)); s.set != nil {
+				s.set(s.first + d)
+			}
+		}
+		return
+	}
+	for i, pid := range layerPanes {
+		if id == pid {
+			p := m.panes[i]
+			s := m.paneScroller(p, m.listRoom())
+			s.set(s.first + d)
+		}
+	}
+}
+
+// popupScroller is the popup's list or body as a scroller.
+func (m *Model) popupScroller(sp popupSpec) scroller {
+	rows := m.popupRows(sp)
+	if sp.list != nil {
+		l := sp.list
+		return scroller{first: *l.top, room: rows, total: len(l.items), set: func(first int) {
+			*l.top = max(0, min(first, len(l.items)-rows))
+			*l.sel = max(*l.top, min(*l.sel, *l.top+rows-1))
+		}}
+	}
+	if sp.bodyTop != nil {
+		return scroller{first: *sp.bodyTop, room: rows, total: len(sp.body), set: func(first int) {
+			*sp.bodyTop = max(0, min(first, len(sp.body)-rows))
+		}}
+	}
+	return scroller{}
+}
+
+// popupClick handles a click at (x, y) inside the popup's box: an item of
+// its list gets the cursor, and a click on the item under the cursor
+// chooses it.
+func (m *Model) popupClick(x, y int) tea.Cmd {
+	sp := m.pop.spec(m)
+	b := m.box
+	r := y - b.listAt
+	if r < 0 || r >= b.rows {
+		return nil
+	}
+	if x == b.width-2 {
+		m.scrollbarClick(m.popupScroller(sp), r, b.y+y)
+		return nil
+	}
+	if sp.list == nil {
+		return nil
+	}
+	n := *sp.list.top + r
+	if n >= len(sp.list.items) {
+		return nil
+	}
+	if n == *sp.list.sel && sp.accept != nil {
+		return sp.accept()
+	}
+	*sp.list.sel = n
+	return nil
+}

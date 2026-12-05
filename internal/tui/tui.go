@@ -12,6 +12,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/babarot/bb/internal/engine"
 	"github.com/babarot/bb/internal/logging"
@@ -31,6 +32,10 @@ type Engine interface {
 	Reload(v engine.View)
 	// Events is where the results come.
 	Events() <-chan engine.Event
+	// Rename renames the entry from in dir to to, never onto another
+	// file. It may take long on a slow volume: the screen calls it from a
+	// command, never while drawing or handling a key.
+	Rename(dir, from, to string) error
 }
 
 // Settings are what the screen takes from the config file and the
@@ -77,6 +82,18 @@ type Model struct {
 	// when no tick is coming.
 	due time.Time
 
+	// pop is the popup open, nil when none is; popTop is the row it is
+	// drawn from, -1 until it is placed; box is it as last drawn.
+	pop    popup
+	popTop int
+	box    popupBox
+	// comp is the screen as last drawn, as layers the mouse asks what is
+	// under the pointer; drag follows the pointer while a scrollbar's
+	// thumb is held; last is the last click on a row, for a double click.
+	comp *lipgloss.Compositor
+	drag func(y int)
+	last lastClick
+
 	width, height int
 	// light is true once the terminal says its background is light.
 	light bool
@@ -93,6 +110,7 @@ func New(eng Engine, km keymap.Map, log *slog.Logger, set Settings) *Model {
 		m.now = time.Now
 	}
 	m.panes = [2]*pane{newPane(leftView), newPane(rightView)}
+	m.popTop = -1
 	m.st = newStyles(m.palette())
 	return m
 }
@@ -148,6 +166,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		m.popTop = -1
 	case tea.BackgroundColorMsg:
 		m.light = !msg.IsDark()
 		m.st = newStyles(m.palette())
@@ -160,8 +179,19 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.due = time.Time{}
 		return m, m.tick()
 	case tea.KeyPressMsg:
-		cmd := m.key(msg.String())
+		cmd := m.key(msg)
 		return m, tea.Batch(cmd, m.tick())
+	case tea.PasteMsg:
+		if m.pop != nil {
+			if sp := m.pop.spec(m); sp.text != nil {
+				sp.text.insert(msg.Content)
+			}
+		}
+	case tea.MouseMsg:
+		return m, tea.Batch(m.mouse(msg), m.tick())
+	case renamedMsg:
+		m.renamed(msg)
+		return m, m.tick()
 	}
 	return m, nil
 }
@@ -193,11 +223,14 @@ func (m *Model) tick() tea.Cmd {
 	return tea.Tick(due.Sub(m.now()), func(t time.Time) tea.Msg { return tickMsg(t) })
 }
 
-// View draws the screen. No text box takes typing yet, so the terminal's
-// cursor stays hidden.
+// View draws the screen. The terminal's cursor shows only in a text box,
+// where it is typed.
 func (m *Model) View() tea.View {
-	v := tea.NewView(m.render())
+	s, cur := m.frame()
+	v := tea.NewView(s)
+	v.Cursor = cur
 	v.AltScreen = true
+	v.MouseMode = tea.MouseModeCellMotion
 	return v
 }
 

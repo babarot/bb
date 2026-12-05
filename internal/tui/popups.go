@@ -1,0 +1,210 @@
+package tui
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/babarot/bb/internal/name"
+	"github.com/babarot/bb/internal/policy"
+	"github.com/babarot/bb/internal/tui/keymap"
+)
+
+// helpPopup is the ? list: every action with its keys, by where they are
+// read, then the fixed keys.
+type helpPopup struct{ top int }
+
+func (h *helpPopup) spec(m *Model) popupSpec {
+	var body []string
+	for _, s := range []struct {
+		scope keymap.Scope
+		title string
+	}{
+		{keymap.ScopeGlobal, "anywhere"}, {keymap.ScopeNav, "moving"}, {keymap.ScopePane, "in a pane"},
+		{keymap.ScopePopup, "in a list"}, {keymap.ScopeInput, "in a text box"},
+	} {
+		body = append(body, s.title)
+		for _, a := range m.km.Actions(s.scope) {
+			keys := strings.Join(m.km.Keys(a), " ")
+			if keys == "" {
+				keys = "(none)"
+			}
+			body = append(body, fmt.Sprintf("  %-14s %s", keys, m.km.Help(a)))
+		}
+		body = append(body, "")
+	}
+	body = append(body, "fixed")
+	for _, k := range []string{keymap.Interrupt, keymap.Back} {
+		body = append(body, fmt.Sprintf("  %-14s %s", k, keymap.Fixed[k]))
+	}
+	return popupSpec{title: "keys", body: body, bodyTop: &h.top}
+}
+
+// palettePopup runs an action chosen by its words: what is typed narrows
+// the list to the actions whose words or name hold its letters in order.
+type palettePopup struct {
+	text     *input
+	sel, top int
+}
+
+func newPalette() *palettePopup { return &palettePopup{text: newInput("")} }
+
+// paletteActions are the actions the palette offers: those read in a pane
+// and anywhere, but the palette itself and the moves.
+func (m *Model) paletteActions() []keymap.Action {
+	var as []keymap.Action
+	for _, s := range []keymap.Scope{keymap.ScopePane, keymap.ScopeGlobal} {
+		for _, a := range m.km.Actions(s) {
+			if a != "palette" {
+				as = append(as, a)
+			}
+		}
+	}
+	return as
+}
+
+func (p *palettePopup) spec(m *Model) popupSpec {
+	q := strings.ToLower(p.text.String())
+	// Those that hold what is typed as it is come first, then those that
+	// hold its letters in order.
+	var acts []keymap.Action
+	for _, whole := range []bool{true, false} {
+		for _, a := range m.paletteActions() {
+			words := strings.ToLower(m.km.Help(a) + " " + string(a))
+			if strings.Contains(words, q) == whole && inOrder(words, q) {
+				acts = append(acts, a)
+			}
+		}
+	}
+	items := make([]listItem, len(acts))
+	for i, a := range acts {
+		items[i] = listItem{text: m.km.Help(a), note: strings.Join(m.km.Keys(a), " ")}
+	}
+	p.sel = max(0, min(p.sel, len(items)-1))
+	return popupSpec{
+		title: "commands", text: p.text,
+		list: &popupList{items: items, sel: &p.sel, top: &p.top},
+		accept: func() tea.Cmd {
+			if len(acts) == 0 {
+				return nil
+			}
+			m.closePopup()
+			return m.do(acts[p.sel])
+		},
+		acceptWords: "run",
+	}
+}
+
+// inOrder reports whether s holds the letters of q in their order.
+func inOrder(s, q string) bool {
+	for _, r := range q {
+		i := strings.IndexRune(s, r)
+		if i < 0 {
+			return false
+		}
+		s = s[i+len(string(r)):]
+	}
+	return true
+}
+
+// renamePopup renames the file under the cursor. The name is typed as it
+// is shown; left as it was, nothing is renamed.
+type renamePopup struct {
+	pane *pane
+	dir  string
+	// from is the name on the disk, shown the shown name it starts with.
+	from, shown string
+	text        *input
+	// note says why the name cannot be taken, or that the rename runs.
+	note    string
+	failed  bool
+	running bool
+}
+
+func (r *renamePopup) spec(m *Model) popupSpec {
+	return popupSpec{
+		title: "rename " + r.shown, wide: true, text: r.text,
+		note: r.note, failed: r.failed,
+		accept: func() tea.Cmd {
+			if r.running {
+				return nil
+			}
+			to := r.text.String()
+			if to == r.shown {
+				m.closePopup()
+				return nil
+			}
+			if err := policy.CheckName(to); err != nil {
+				r.note, r.failed = err.Error(), true
+				return nil
+			}
+			r.note, r.failed, r.running = "renaming…", false, true
+			r.pane.renaming(r.from, to)
+			eng, dir, from := m.eng, r.dir, r.from
+			return func() tea.Msg {
+				return renamedMsg{popup: r, err: eng.Rename(dir, from, to), to: to}
+			}
+		},
+		acceptWords: "rename",
+	}
+}
+
+// renamedMsg is the end of a rename.
+type renamedMsg struct {
+	popup *renamePopup
+	to    string
+	err   error
+}
+
+// renamed takes the end of a rename: the popup closes and the cursor goes
+// with the file, or the popup says why and the cursor stays.
+func (m *Model) renamed(msg renamedMsg) {
+	r := msg.popup
+	r.running = false
+	open := m.pop == popup(r)
+	if msg.err != nil {
+		r.pane.renaming(msg.to, r.from)
+		why := renameError(msg.err)
+		if open {
+			r.note, r.failed = why, true
+			return
+		}
+		m.line.Fail(m.now(), "rename "+r.shown+": "+why)
+		return
+	}
+	if open {
+		m.closePopup()
+	}
+	m.line.Say(m.now(), "renamed "+r.shown+" to "+name.Display(msg.to))
+}
+
+// renameError is why a rename failed, in a few words.
+func renameError(err error) string {
+	switch {
+	case errors.Is(err, policy.ErrExists):
+		return err.Error()
+	case errors.Is(err, errors.ErrUnsupported):
+		return "this volume cannot rename without the risk of replacing a file"
+	}
+	return readError(err)
+}
+
+// rename opens the rename popup for the file under the cursor of p. With
+// marks it is refused: a rename is of one file, and acting on the cursor
+// while files are marked would act on what was not chosen.
+func (m *Model) rename(p *pane) {
+	r, ok := p.current()
+	switch {
+	case !p.loaded || p.err != nil || !ok:
+		return
+	case r.gone:
+		m.line.Refuse(m.now(), r.disp+" is gone")
+		return
+	case len(p.marks) > 0:
+		m.line.Refuse(m.now(), "rename takes one file: unmark the files first")
+		return
+	}
+	m.openPopup(&renamePopup{pane: p, dir: p.path, from: r.Name, shown: r.disp, text: newInput(r.disp)})
+}

@@ -10,33 +10,58 @@ import (
 	"github.com/babarot/bb/internal/tui/keymap"
 )
 
-// key handles a key pressed, by the action it is bound to.
-func (m *Model) key(k string) tea.Cmd {
-	p := m.panes[m.active]
+// key handles a key pressed: ctrl+c quits from anywhere; a popup open
+// takes every other key; else the key runs the action it is bound to.
+func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
+	k := msg.String()
 	m.line.KeyPressed()
-	switch {
-	case k == keymap.Interrupt, m.km.Matches("quit", k):
+	if k == keymap.Interrupt {
 		m.log.Debug("quit", "key", k)
 		return tea.Quit
-	case m.km.Matches("up", k):
+	}
+	if m.pop != nil {
+		return m.popupKey(msg)
+	}
+	for _, s := range []keymap.Scope{keymap.ScopeGlobal, keymap.ScopeNav, keymap.ScopePane} {
+		for _, a := range m.km.Actions(s) {
+			if m.km.Matches(a, k) {
+				return m.do(a)
+			}
+		}
+	}
+	return nil
+}
+
+// do runs action on the active pane, from a key or the palette.
+func (m *Model) do(a keymap.Action) tea.Cmd {
+	p := m.panes[m.active]
+	switch a {
+	case "quit":
+		m.log.Debug("quit")
+		return tea.Quit
+	case "help":
+		m.openPopup(&helpPopup{})
+	case "palette":
+		m.openPopup(newPalette())
+	case "up":
 		p.moveTo(p.cursor - 1)
-	case m.km.Matches("down", k):
+	case "down":
 		p.moveTo(p.cursor + 1)
-	case m.km.Matches("top", k):
+	case "top":
 		p.moveTo(0)
-	case m.km.Matches("bottom", k):
+	case "bottom":
 		p.moveTo(len(p.rows()) - 1)
-	case m.km.Matches("page_up", k):
+	case "page_up":
 		p.moveTo(p.cursor - max(m.listRoom()-1, 1))
-	case m.km.Matches("page_down", k):
+	case "page_down":
 		p.moveTo(p.cursor + max(m.listRoom()-1, 1))
-	case m.km.Matches("switch_pane", k):
+	case "switch_pane":
 		m.active = 1 - m.active
-	case m.km.Matches("open", k):
+	case "open":
 		m.enter(p)
-	case m.km.Matches("parent", k):
+	case "parent":
 		m.parent(p)
-	case m.km.Matches("mark", k):
+	case "mark":
 		if r, ok := p.current(); ok && !r.gone {
 			p.marks[r.Name] = !p.marks[r.Name]
 			if !p.marks[r.Name] {
@@ -44,8 +69,12 @@ func (m *Model) key(k string) tea.Cmd {
 			}
 			p.moveTo(p.cursor + 1)
 		}
-	case m.km.Matches("retry", k):
+	case "retry":
 		m.eng.Reload(p.view)
+	case "rename":
+		m.rename(p)
+	default:
+		m.line.Refuse(m.now(), m.km.Help(a)+": not yet")
 	}
 	return nil
 }
@@ -78,9 +107,18 @@ func (m *Model) parent(p *pane) {
 
 // listRoom is how many rows a pane shows at the current size.
 func (m *Model) listRoom() int {
-	logH := 0
+	return max(m.bodyHeight()-3, 0)
+}
+
+// bodyHeight is how many rows the panes take, frames included.
+func (m *Model) bodyHeight() int {
+	return max(m.height-2-m.logHeight(), 0)
+}
+
+// logHeight is how many rows the log area takes: none on a short terminal.
+func (m *Model) logHeight() int {
 	if m.height >= logMinHeight {
-		logH = logHeight
+		return logHeight
 	}
-	return max(m.height-2-logH-3, 0)
+	return 0
 }

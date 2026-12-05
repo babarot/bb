@@ -256,3 +256,13 @@ func (p *pane) scrollInto(room int) {
 		p.top = p.cursor - room + 1
 	}
 }
+
+// renaming moves the cursor's name from from to to, so that the cursor
+// goes with a file renamed under it when the directory is read again, and
+// back if the rename fails.
+func (p *pane) renaming(from, to string) {
+	if p.cursorName == from {
+		p.cursorName = to
+		p.touched = true
+	}
+}

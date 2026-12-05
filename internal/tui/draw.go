@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -34,29 +35,71 @@ const (
 
 // render draws the screen, each line as wide as the terminal.
 func (m *Model) render() string {
+	s, _ := m.frame()
+	return s
+}
+
+// frame draws the screen, and says where the terminal's cursor goes: in a
+// popup's text box, or nowhere. Each part is a layer of a compositor,
+// which the mouse asks what is under the pointer, so that what is clicked
+// is what is drawn there.
+func (m *Model) frame() (string, *tea.Cursor) {
+	m.comp = nil
 	if m.width <= 0 || m.height <= 0 {
-		return ""
+		return "", nil
 	}
-	lines := make([]string, 0, m.height)
-	lines = append(lines, m.header())
-	logH := 0
-	if m.height >= logMinHeight {
-		logH = logHeight
+	dim := m.pop != nil
+	layer := func(id string, lines []string, x, y int) *lipgloss.Layer {
+		if dim {
+			lines = m.dimmed(lines)
+		}
+		return lipgloss.NewLayer(strings.Join(lines, "\n")).ID(id).X(x).Y(y)
 	}
-	bodyH := max(m.height-2-logH, 0)
+	layers := []*lipgloss.Layer{layer(layerHeader, []string{m.header()}, 0, 0)}
+	bodyH := m.bodyHeight()
+	if m.height == 1 {
+		bodyH = 0
+	}
 	lw := m.width / 2
-	left := m.drawPane(m.panes[0], m.active == 0, lw, bodyH)
-	right := m.drawPane(m.panes[1], m.active == 1, m.width-lw, bodyH)
-	for i := range bodyH {
-		lines = append(lines, left[i]+right[i])
+	if bodyH > 0 {
+		layers = append(layers,
+			layer(layerPanes[0], m.drawPane(m.panes[0], m.active == 0, lw, bodyH), 0, 1),
+			layer(layerPanes[1], m.drawPane(m.panes[1], m.active == 1, m.width-lw, bodyH), lw, 1))
 	}
-	if logH > 0 {
-		lines = append(lines, m.drawLog(m.width)...)
+	if logH := m.logHeight(); logH > 0 {
+		layers = append(layers, layer(layerLog, m.drawLog(m.width), 0, 1+bodyH))
 	}
 	if m.height > 1 {
-		lines = append(lines, m.status())
+		layers = append(layers, layer(layerStatus, []string{m.status()}, 0, m.height-1))
 	}
-	return strings.Join(lines[:min(len(lines), m.height)], "\n")
+	var cur *tea.Cursor
+	if m.pop != nil {
+		m.box = m.drawPopup()
+		layers = append(layers, lipgloss.NewLayer(strings.Join(m.box.lines, "\n")).ID(layerPopup).X(m.box.x).Y(m.box.y).Z(1))
+		cur = m.box.cursor
+	}
+	m.comp = lipgloss.NewCompositor(layers...)
+	return m.comp.Render(), cur
+}
+
+// The layers of the screen, by ID.
+const (
+	layerHeader = "header"
+	layerLog    = "log"
+	layerStatus = "status"
+	layerPopup  = "popup"
+)
+
+var layerPanes = [2]string{"left", "right"}
+
+// dimmed is lines in one faint color, as the screen is drawn under a
+// popup: what is behind takes no keys, and says so by its color.
+func (m *Model) dimmed(lines []string) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = m.st.dimAll.Render(ansi.Strip(l))
+	}
+	return out
 }
 
 // header is the first line: bb's name, then the path of each pane, the
@@ -331,9 +374,15 @@ func isImage(n string) bool   { return slices.Contains(imageExts, strings.ToLowe
 // shows total rows from first: ↑, the track, the thumb, ↓, as btop draws
 // it. It is blank when every row shows or the list is too short for it.
 func (m *Model) scrollCell(r, room, first, total int) line {
+	return m.scrollCellOn(m.st.base, r, room, first, total)
+}
+
+// scrollCellOn is scrollCell on the background of bg.
+func (m *Model) scrollCellOn(bg lipgloss.Style, r, room, first, total int) line {
+	on := func(s lipgloss.Style) lipgloss.Style { return s.Background(bg.GetBackground()) }
 	var l line
 	if total <= room || room < 3 {
-		l.add(m.st.base, " ")
+		l.add(bg, " ")
 		return l
 	}
 	first = max(0, min(first, total-room))
@@ -343,19 +392,19 @@ func (m *Model) scrollCell(r, room, first, total int) line {
 		if first > 0 {
 			st = m.st.arrow
 		}
-		l.add(st, "↑")
+		l.add(on(st), "↑")
 	case room - 1:
 		st := m.st.dim
 		if first < total-room {
 			st = m.st.arrow
 		}
-		l.add(st, "↓")
+		l.add(on(st), "↓")
 	default:
 		from, to := thumbAt(first, room, total, room-2)
 		if t := r - 1; t >= from && t < to {
-			l.add(m.st.thumb, "█")
+			l.add(on(m.st.thumb), "█")
 		} else {
-			l.add(m.st.track, "│")
+			l.add(on(m.st.track), "│")
 		}
 	}
 	return l
@@ -605,6 +654,8 @@ type styles struct {
 	arrow, track, thumb            lipgloss.Style
 	info, refusal, failure         lipgloss.Style
 	logTitle, logMsg               lipgloss.Style
+	// The screen under a popup, and the popup's parts.
+	dimAll, pop, popTitle, popPrompt, popText, popNote, popSel, popSelNote lipgloss.Style
 }
 
 func newStyles(p theme.Palette) styles {
@@ -641,5 +692,13 @@ func newStyles(p theme.Palette) styles {
 		failure:     fg(p.Red),
 		logTitle:    fg(p.Subtext0).Bold(true),
 		logMsg:      fg(p.Subtext1),
+		dimAll:      fg(p.Surface1),
+		pop:         base,
+		popTitle:    fg(p.Text).Bold(true),
+		popPrompt:   fg(p.Blue),
+		popText:     fg(p.Text),
+		popNote:     fg(p.Overlay),
+		popSel:      fg(p.Text).Background(c(p.Surface0)).Bold(true),
+		popSelNote:  fg(p.Subtext0).Background(c(p.Surface0)),
 	}
 }

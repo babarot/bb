@@ -3,16 +3,20 @@ package engine
 import (
 	"context"
 	"errors"
+	"hash/fnv"
+	"io/fs"
 	"iter"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	bbfs "github.com/babarot/bb/internal/fs"
 	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/bb/internal/policy"
 )
 
 // fakeFS is a made-up file system: directories by path, a volume for
@@ -39,6 +43,9 @@ type fakeFS struct {
 	watchable map[string]bool
 	watches   map[string]chan struct{}
 	stopped   map[string]int
+	// noExclusive makes RenameExclusive unsupported, as on a volume
+	// without it. Names are found without regard to case, as on APFS.
+	noExclusive bool
 }
 
 func newFakeFS() *fakeFS {
@@ -166,6 +173,51 @@ func (f *fakeFS) stops(path string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.stopped[path]
+}
+
+// find is the index of the entry at path, found without regard to case.
+func (f *fakeFS) find(path string) (dir string, i int) {
+	dir = filepath.Dir(path)
+	return dir, slices.IndexFunc(f.dirs[dir], func(e model.Entry) bool { return strings.EqualFold(e.Name, filepath.Base(path)) })
+}
+
+func (f *fakeFS) Identify(path string) (model.Identity, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	dir, i := f.find(path)
+	if i < 0 {
+		return model.Identity{}, nil
+	}
+	h := fnv.New64()
+	h.Write([]byte(strings.ToLower(filepath.Join(dir, f.dirs[dir][i].Name))))
+	return model.Identity{Exists: true, Kind: f.dirs[dir][i].Kind, Dev: 1, Ino: h.Sum64()}, nil
+}
+
+func (f *fakeFS) RenameExclusive(from, to string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.noExclusive {
+		return errors.ErrUnsupported
+	}
+	if _, j := f.find(to); j >= 0 {
+		return fs.ErrExist
+	}
+	return f.renameLocked(from, to)
+}
+
+func (f *fakeFS) Rename(from, to string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.renameLocked(from, to)
+}
+
+func (f *fakeFS) renameLocked(from, to string) error {
+	dir, i := f.find(from)
+	if i < 0 {
+		return os.ErrNotExist
+	}
+	f.dirs[dir][i].Name = filepath.Base(to)
+	return nil
 }
 
 func (f *fakeFS) readsOf(path string) int {
@@ -474,6 +526,43 @@ func TestUnwatchedDirectoriesArePolled(t *testing.T) {
 	idle(t, e)
 	if f.readsOf("/big") != big+1 || f.readsOf("/nas") != nas+1 {
 		t.Errorf("reads: /big %d→%d, /nas %d→%d", big, f.readsOf("/big"), nas, f.readsOf("/nas"))
+	}
+}
+
+// Rename never replaces another file, renames a file to itself under
+// another case, and sends the directory again.
+func TestRename(t *testing.T) {
+	f := newFakeFS()
+	f.set("/a", "x", "y")
+	e, _ := start(t, f)
+	e.Open(1, "/a")
+	idle(t, e)
+	drain(e)
+
+	if err := e.Rename("/a", "x", "y"); !errors.Is(err, policy.ErrExists) {
+		t.Fatalf("onto y: %v", err)
+	}
+	if err := e.Rename("/a", "x", "X"); err != nil {
+		t.Fatalf("to X: %v", err)
+	}
+	if err := e.Rename("/a", "X", "z"); err != nil {
+		t.Fatalf("to z: %v", err)
+	}
+	idle(t, e)
+	evs := drain(e)
+	if len(evs) == 0 || !slices.Equal(names(evs[len(evs)-1]), []string{"z", "y"}) {
+		t.Fatalf("events = %+v", evs)
+	}
+	for _, bad := range []string{"", "..", "a/b"} {
+		if err := e.Rename("/a", "z", bad); err == nil {
+			t.Errorf("renamed to %q", bad)
+		}
+	}
+	f.mu.Lock()
+	f.noExclusive = true
+	f.mu.Unlock()
+	if err := e.Rename("/a", "z", "w"); !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf("without an exclusive rename: %v", err)
 	}
 }
 

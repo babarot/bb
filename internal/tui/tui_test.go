@@ -39,6 +39,9 @@ type fakeEngine struct {
 	opened  map[engine.View][]string
 	gens    map[engine.View]uint64
 	reloads int
+	// renames are the renames asked for: dir, from, to.
+	renames   [][3]string
+	renameErr error
 }
 
 func newFakeEngine() *fakeEngine {
@@ -52,7 +55,14 @@ func (f *fakeEngine) Open(v engine.View, path string) uint64 {
 	return f.gen
 }
 
-func (f *fakeEngine) Reload(engine.View)          { f.reloads++ }
+func (f *fakeEngine) Reload(engine.View) { f.reloads++ }
+
+// Rename renames in the fake's own record, and fails with renameErr when
+// it is set.
+func (f *fakeEngine) Rename(dir, from, to string) error {
+	f.renames = append(f.renames, [3]string{dir, from, to})
+	return f.renameErr
+}
 func (f *fakeEngine) Events() <-chan engine.Event { return nil }
 
 // last is the path last opened in v.
@@ -122,9 +132,51 @@ func loaded(t *testing.T, opts ...startOpt) (*Model, *fakeEngine) {
 	return m, f
 }
 
+// keyOf is the key message of k, written as tea writes keys.
+func keyOf(k string) tea.KeyPressMsg {
+	named := map[string]rune{
+		"enter": tea.KeyEnter, "esc": tea.KeyEscape, "tab": tea.KeyTab, "backspace": tea.KeyBackspace,
+		"up": tea.KeyUp, "down": tea.KeyDown, "left": tea.KeyLeft, "right": tea.KeyRight,
+		"home": tea.KeyHome, "end": tea.KeyEnd, "pgup": tea.KeyPgUp, "pgdown": tea.KeyPgDown, "delete": tea.KeyDelete,
+	}
+	if c, ok := named[k]; ok {
+		return tea.KeyPressMsg{Code: c}
+	}
+	if k == "space" {
+		return tea.KeyPressMsg{Code: ' ', Text: " "}
+	}
+	if rest, ok := strings.CutPrefix(k, "ctrl+"); ok {
+		return tea.KeyPressMsg{Code: []rune(rest)[0], Mod: tea.ModCtrl}
+	}
+	r := []rune(k)
+	return tea.KeyPressMsg{Code: r[0], Text: k}
+}
+
+// press gives m each key, as Update does, and runs what they start
+// that ends at once, such as a rename's.
 func press(m *Model, keys ...string) {
 	for _, k := range keys {
-		m.key(k)
+		if keyOf(k).String() != k {
+			panic("keyOf(" + k + ") is " + keyOf(k).String())
+		}
+		run(m, m.key(keyOf(k)))
+	}
+}
+
+// run runs cmd and gives m what it returns, unless that is quitting or a
+// tick, which a test does not wait for.
+func run(m *Model, cmd tea.Cmd) {
+	if cmd == nil {
+		return
+	}
+	switch msg := cmd().(type) {
+	case tea.QuitMsg, tickMsg, nil:
+	case tea.BatchMsg:
+		for _, c := range msg {
+			run(m, c)
+		}
+	default:
+		m.Update(msg)
 	}
 }
 
@@ -149,10 +201,10 @@ func plainLines(m *Model) []string {
 
 func TestQuit(t *testing.T) {
 	m, _ := start(t, keymap.Default(), 60, 10)
-	if !quits(m.key("q")) || !quits(m.key(keymap.Interrupt)) {
+	if !quits(m.key(keyOf("q"))) || !quits(m.key(keyOf(keymap.Interrupt))) {
 		t.Error("q and ctrl+c do not quit")
 	}
-	if quits(m.key("x")) {
+	if quits(m.key(keyOf("x"))) {
 		t.Error("x quits")
 	}
 	km, ps := keymap.Apply(keymap.Default(), map[string][]string{"quit": {"Q"}})
@@ -160,7 +212,7 @@ func TestQuit(t *testing.T) {
 		t.Fatal(ps)
 	}
 	m, _ = start(t, km, 60, 10)
-	if quits(m.key("q")) || !quits(m.key("Q")) {
+	if quits(m.key(keyOf("q"))) || !quits(m.key(keyOf("Q"))) {
 		t.Error("quit does not follow its key")
 	}
 }
