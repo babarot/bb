@@ -8,9 +8,9 @@
 │▎  build.sh╭ rename build.sh ─────────────────────────────────────────────────────────╮-05 08:30  │
 │   photo.he│ > a/                                                                     │-04 08:30  │
 │   README.m│   a name cannot hold / or NUL                                            │-04 08:30  │
-│   red^[[31╰──────────────────────────────────────────────── enter rename · esc clear ╯-04 08:30  │
-│   release.tar.gz         29.6M 26-12-04 08:30  ││   release.tar.gz         29.6M 26-12-04 08:30  │
-│   がぎ.txt                 12B 26-12-04 08:30  ││   がぎ.txt                 12B 26-12-04 08:30  │
+│   red^[[31│                                                                          │-04 08:30  │
+│   release.│ enter rename · esc clear                                                 │-04 08:30  │
+│   がぎ.txt╰──────────────────────────────────────────────────────────────────────────╯-04 08:30  │
 │                                                ││                                                │
 │                                                ││                                                │
 │                                                ││                                                │
@@ -46,12 +46,16 @@ L9 16-87 fg=#d20f39 bg=#eff1f5
 L9 87-88 fg=#1e66f5 bg=#eff1f5
 L9 88-100 fg=#bcc0cc bg=#eff1f5
 L10 0-12 fg=#bcc0cc bg=#eff1f5
-L10 12-62 fg=#1e66f5 bg=#eff1f5
-L10 62-87 fg=#7c7f93 bg=#eff1f5
-L10 87-88 fg=#1e66f5 bg=#eff1f5
+L10 12-88 fg=#1e66f5 bg=#eff1f5
 L10 88-100 fg=#bcc0cc bg=#eff1f5
-L11 0-100 fg=#bcc0cc bg=#eff1f5
-L12 0-100 fg=#bcc0cc bg=#eff1f5
+L11 0-12 fg=#bcc0cc bg=#eff1f5
+L11 12-14 fg=#1e66f5 bg=#eff1f5
+L11 14-87 fg=#7c7f93 bg=#eff1f5
+L11 87-88 fg=#1e66f5 bg=#eff1f5
+L11 88-100 fg=#bcc0cc bg=#eff1f5
+L12 0-12 fg=#bcc0cc bg=#eff1f5
+L12 12-88 fg=#1e66f5 bg=#eff1f5
+L12 88-100 fg=#bcc0cc bg=#eff1f5
 L13 0-100 fg=#bcc0cc bg=#eff1f5
 L14 0-100 fg=#bcc0cc bg=#eff1f5
 L15 0-100 fg=#bcc0cc bg=#eff1f5

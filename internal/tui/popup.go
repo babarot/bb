@@ -151,9 +151,13 @@ func (m *Model) popupRows(sp popupSpec) int {
 	if sp.list != nil {
 		n = len(sp.list.items)
 	}
-	room := m.height - 2*popupMargin - 2 - m.popupHead(sp)
+	room := m.height - 2*popupMargin - 2 - m.popupHead(sp) - popupFootRows
 	return max(min(n, popupMaxRows, room), 1)
 }
+
+// popupFootRows are the rows under the list or body: a blank one and the
+// keys.
+const popupFootRows = 2
 
 // popupHead is how many rows the popup has above its list or body: the
 // text box and its note.
@@ -275,14 +279,15 @@ func (m *Model) drawPopup() popupBox {
 			lines = append(lines, row(l))
 		}
 	}
+	// The keys, inside the frame under a blank line, as the last thing
+	// read (gh-desk's foot): on the bottom edge they read as part of the
+	// frame, and were dropped where they did not fit.
+	lines = append(lines, row(line{}))
+	var foot line
+	foot.add(m.st.popNote, ansi.Truncate(m.popupFoot(sp), inner, "…"))
+	lines = append(lines, row(foot))
 	var bottom line
-	foot := m.popupFoot(sp)
-	if ansi.StringWidth(foot) > inner-2 {
-		foot = ""
-	}
-	bottom.add(m.st.focus, "╰"+strings.Repeat("─", max(inner-ansi.StringWidth(foot), 0)))
-	bottom.add(m.st.popNote, foot)
-	bottom.add(m.st.focus, "╯")
+	bottom.add(m.st.focus, "╰"+strings.Repeat("─", max(inner, 0))+"╯")
 	lines = append(lines, bottom.fill(m.st.pop, w))
 
 	h := len(lines)
