@@ -1,6 +1,8 @@
 package fs
 
 import (
+	"slices"
+
 	"golang.org/x/sys/unix"
 
 	"github.com/babarot/bb/internal/model"
@@ -45,5 +47,26 @@ func mounts() ([]model.Volume, error) {
 			MountPoint: unix.ByteSliceToString(st.Mntonname[:]),
 		})
 	}
-	return vs, nil
+	return withDataAliases(vs), nil
+}
+
+// dataVolume is where macOS mounts the data volume; the folders of / that
+// hold what can be written, /Volumes and /Users among them, are firmlinks
+// into it.
+const dataVolume = "/System/Volumes/Data"
+
+// withDataAliases adds to mounts each one also as it is reached through
+// the data volume (/System/Volumes/Data/Volumes/share for /Volumes/share):
+// a path given that way would not be seen to enter the mount.
+func withDataAliases(mounts []model.Volume) []model.Volume {
+	out := slices.Clone(mounts)
+	for _, m := range mounts {
+		if m.MountPoint == "/" || under(m.MountPoint, dataVolume) {
+			continue
+		}
+		alias := m
+		alias.MountPoint = dataVolume + m.MountPoint
+		out = append(out, alias)
+	}
+	return out
 }
