@@ -48,14 +48,16 @@ type pane struct {
 	gone   *row
 	goneAt int
 	// cursor is the index of the row under the cursor, and cursorName its
-	// name on the disk.
+	// name on the disk. -1 is the parent row, which is not an entry: no
+	// row is under the cursor there, so nothing that acts on the row under
+	// the cursor can act on the parent directory.
 	cursor     int
 	cursorName string
 	// touched is false until the user moves the cursor in this directory:
 	// until then the cursor keeps its row, not its name, so that rows
 	// coming in do not move it.
 	touched bool
-	// top is the first row drawn.
+	// top is the first line drawn (see line).
 	top int
 	// marks are the names marked.
 	marks map[string]bool
@@ -89,7 +91,38 @@ func (p *pane) rows() []row {
 	return append(rs, p.list[p.goneAt:]...)
 }
 
-// current is the row under the cursor.
+// parentOf is the directory above dir, "" at the root.
+func parentOf(dir string) string {
+	up := filepath.Dir(dir)
+	if up == dir {
+		return ""
+	}
+	return up
+}
+
+// hasParent says the pane shows the parent row: wherever going up goes
+// somewhere.
+func (p *pane) hasParent() bool { return p.path != "" && parentOf(p.path) != "" }
+
+// low is the lowest the cursor goes: -1, the parent row, when there is
+// one.
+func (p *pane) low() int {
+	if p.hasParent() {
+		return -1
+	}
+	return 0
+}
+
+// line is where row i of rows (-1 the parent row) is drawn, counted from
+// the first line of the list; at is the row drawn at line l. Every move
+// between a row and a line goes through these two.
+func (p *pane) line(i int) int { return i - p.low() }
+func (p *pane) at(l int) int   { return l + p.low() }
+
+// lines is how many lines the list takes: the rows and the parent row.
+func (p *pane) lines() int { return len(p.rows()) - p.low() }
+
+// current is the row under the cursor; none on the parent row.
 func (p *pane) current() (row, bool) {
 	rs := p.rows()
 	if p.cursor < 0 || p.cursor >= len(rs) {
@@ -98,23 +131,32 @@ func (p *pane) current() (row, bool) {
 	return rs[p.cursor], true
 }
 
-// moveTo puts the cursor on row i of rows, as the user asked. Leaving the
-// gone row takes it away.
+// moveTo puts the cursor on row i of rows (-1 the parent row), as the
+// user asked. Leaving the gone row takes it away. While the directory is
+// read, only the parent row can be chosen: a key typed ahead, such as
+// down then enter, then acts on what comes as it would once it came.
 func (p *pane) moveTo(i int) {
+	if !p.loaded {
+		if i == -1 && p.hasParent() {
+			p.touched = true
+			p.cursor, p.cursorName = -1, ""
+		}
+		return
+	}
 	p.touched = true
 	n := len(p.rows())
 	if n == 0 {
-		p.cursor, p.cursorName = 0, ""
+		p.cursor, p.cursorName = p.low(), ""
 		return
 	}
-	i = max(0, min(i, n-1))
+	i = max(p.low(), min(i, n-1))
 	if p.gone != nil && i != p.goneAt {
 		if i > p.goneAt {
 			i--
 		}
 		p.gone = nil
 	}
-	p.cursor = i
+	p.cursor, p.cursorName = i, ""
 	if r, ok := p.current(); ok {
 		p.cursorName = r.Name
 	}
@@ -153,7 +195,7 @@ func (p *pane) apply(ev engine.Event) (ok bool, failed error) {
 		p.partial = false
 		p.err = ev.Err
 		p.list, p.gone = nil, nil
-		p.cursor, p.cursorName = 0, ""
+		p.cursor, p.cursorName = p.low(), ""
 		return true, nil
 	}
 	p.err = nil
@@ -175,7 +217,12 @@ func (p *pane) apply(ev engine.Event) (ok bool, failed error) {
 	}
 	switch {
 	case first:
-		p.cursor = 0
+		// The first entry, or the one just left when going up; the parent
+		// row only when it was clicked while the directory was read, or
+		// when there is no entry.
+		if p.cursor != -1 {
+			p.cursor = 0
+		}
 		if i := p.index(p.back); p.back != "" && i >= 0 {
 			p.cursor = i
 			p.touched = true
@@ -187,7 +234,8 @@ func (p *pane) apply(ev engine.Event) (ok bool, failed error) {
 	default:
 		p.follow(prev)
 	}
-	p.cursor = max(0, min(p.cursor, len(p.rows())-1))
+	p.cursor = max(p.low(), min(p.cursor, len(p.rows())-1))
+	p.cursorName = ""
 	if r, ok := p.current(); ok {
 		p.cursorName = r.Name
 	}
@@ -292,13 +340,13 @@ func (p *pane) marked() []row {
 
 // scrollInto moves top so that the cursor is among the room rows drawn.
 func (p *pane) scrollInto(room int) {
-	n := len(p.rows())
+	n, cur := p.lines(), p.line(p.cursor)
 	if room <= 0 {
 		return
 	}
 	p.top = max(0, min(p.top, n-room))
-	p.top = min(p.top, p.cursor)
-	if p.cursor >= p.top+room {
-		p.top = p.cursor - room + 1
+	p.top = min(p.top, cur)
+	if cur >= p.top+room {
+		p.top = cur - room + 1
 	}
 }

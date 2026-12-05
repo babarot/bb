@@ -123,6 +123,8 @@ func (m *Model) findNext(query string, from int) bool {
 		return false
 	}
 	mt := m.matcher(query)
+	// From the parent row, the search starts at the first entry.
+	from = max(from, 0)
 	for i := range rows {
 		j := (from + i) % len(rows)
 		if j < 0 {

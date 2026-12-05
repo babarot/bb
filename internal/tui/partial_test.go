@@ -19,11 +19,11 @@ func TestPartialListing(t *testing.T) {
 	m.Update(eventMsg{View: leftView, Gen: f.gens[leftView], Listing: model.Listing{Path: f.last(leftView), Entries: names, Partial: true}})
 	result(m, f, rightView, fixture()...)
 	lines := plainLines(m)
-	if !strings.Contains(lines[3], "a.txt") || !strings.Contains(lines[3], "·") {
+	if !strings.Contains(lines[4], "a.txt") || !strings.Contains(lines[4], "·") {
 		t.Fatalf("names first:\n%s", screen(m))
 	}
 	result(m, f, leftView, file("a.txt", 4_100), file("b.txt", 12))
-	if lines := plainLines(m); strings.Contains(lines[3], "·") || !strings.Contains(lines[3], "4.0K") {
+	if lines := plainLines(m); strings.Contains(lines[4], "·") || !strings.Contains(lines[4], "4.0K") {
 		t.Errorf("filled:\n%s", screen(m))
 	}
 	if cursorName(m, 0) != "a.txt" {

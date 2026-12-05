@@ -291,8 +291,8 @@ func TestScrollWithTheMouse(t *testing.T) {
 	_, y := find(t, m, "file-03")
 	m.mouse(tea.MouseWheelMsg{X: 10, Y: y, Button: tea.MouseWheelDown})
 	p := m.panes[0]
-	if p.top != wheelLines || p.cursor != wheelLines {
-		t.Fatalf("after the wheel: top %d, cursor %d", p.top, p.cursor)
+	if p.top != wheelLines || p.line(p.cursor) != wheelLines {
+		t.Fatalf("after the wheel: top %d, cursor on line %d", p.top, p.line(p.cursor))
 	}
 	// The right pane is not moved by the wheel over the left.
 	if m.panes[1].top != 0 {
@@ -317,8 +317,8 @@ func TestScrollWithTheMouse(t *testing.T) {
 		t.Errorf("a click at the top of the track: top %d", p.top)
 	}
 	m.mouse(tea.MouseMotionMsg{X: ux, Y: ay - 1, Button: tea.MouseLeft})
-	if room := m.listRoom(); p.top != 40-room || p.cursor < p.top || p.cursor >= p.top+room {
-		t.Errorf("dragged to the bottom: top %d, cursor %d", p.top, p.cursor)
+	if room := m.listRoom(); p.top != p.lines()-room || p.line(p.cursor) < p.top || p.line(p.cursor) >= p.top+room {
+		t.Errorf("dragged to the bottom: top %d, cursor on line %d", p.top, p.line(p.cursor))
 	}
 	m.mouse(tea.MouseReleaseMsg{X: ux, Y: ay - 1, Button: tea.MouseLeft})
 	m.mouse(tea.MouseMotionMsg{X: ux, Y: uy + 1})

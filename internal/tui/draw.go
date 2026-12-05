@@ -218,13 +218,18 @@ func (m *Model) drawPane(p *pane, active bool, w, h int) []string {
 
 	// The bottom edge: the cursor's row, and the marks with their size.
 	rows := p.rows()
-	count := fmt.Sprintf(" %d/%d ", min(p.cursor+1, len(rows)), len(rows))
+	// On the parent row, which is no entry, only how many there are.
+	at := fmt.Sprintf("%d/%d", min(p.cursor+1, len(rows)), len(rows))
+	if p.cursor < 0 {
+		at = fmt.Sprintf("%d", len(rows))
+	}
+	count := " " + at + " "
 	if marked := p.marked(); len(marked) > 0 {
 		var size int64
 		for _, r := range marked {
 			size += r.Size
 		}
-		count = fmt.Sprintf(" %d/%d · %d marked %s ", min(p.cursor+1, len(rows)), len(rows), len(marked), human(size))
+		count = fmt.Sprintf(" %s · %d marked %s ", at, len(marked), human(size))
 	}
 	if len(rows) == 0 || ansi.StringWidth(count) > inner {
 		count = ""
@@ -251,7 +256,7 @@ func (m *Model) drawPane(p *pane, active bool, w, h int) []string {
 		} else {
 			r := i - 2
 			l.addLine(m.drawRow(p, active, p.top+r, cols, body))
-			l.addLine(m.scrollCell(r, listRoom, p.top, len(rows)))
+			l.addLine(m.scrollCell(r, listRoom, p.top, p.lines()))
 		}
 		l.add(border, "│")
 		lines[i] = l.fill(m.st.base, w)
@@ -300,10 +305,14 @@ func (c columns) head(w int) string {
 	return fit(s, w)
 }
 
-// drawRow draws row i of p, w cells wide.
-func (m *Model) drawRow(p *pane, active bool, i int, c columns, w int) line {
+// drawRow draws line at of p's list, w cells wide.
+func (m *Model) drawRow(p *pane, active bool, at int, c columns, w int) line {
 	var l line
 	rows := p.rows()
+	i := p.at(at)
+	if i == -1 {
+		return m.drawParent(p, active, c, w)
+	}
 	if i >= len(rows) {
 		if i == 0 {
 			l.add(m.st.base, strings.Repeat(" ", rowLead))
@@ -411,6 +420,34 @@ func readError(err error) string {
 
 // kindStyle is the color of an entry's name, from the theme alone: a
 // directory, a symbolic link, a program, an archive, an image, the rest.
+// drawParent draws the parent row: the way up, in the color of a
+// directory, with no size and no time.
+func (m *Model) drawParent(p *pane, active bool, c columns, w int) line {
+	var l line
+	isCur := p.cursor == -1
+	bg := m.st.base
+	if isCur && active {
+		bg = m.st.cursor
+	}
+	on := func(s lipgloss.Style) lipgloss.Style { return s.Background(bg.GetBackground()) }
+	switch {
+	case isCur && active:
+		l.add(on(m.st.focus), "▎")
+	case isCur:
+		l.add(on(m.st.dim), "▏")
+	default:
+		l.add(bg, " ")
+	}
+	l.add(bg, "  ")
+	ns := on(m.kindStyle(model.Entry{Kind: model.KindDir}))
+	if isCur && active {
+		ns = ns.Bold(true)
+	}
+	l.add(ns, "..")
+	l.pad(bg, w)
+	return l
+}
+
 func (m *Model) kindStyle(e model.Entry) lipgloss.Style {
 	switch {
 	case e.Kind == model.KindDir:

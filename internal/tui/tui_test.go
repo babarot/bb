@@ -334,9 +334,14 @@ func TestMove(t *testing.T) {
 	if got := cursorName(m, 0); got != "\u304b\u3099\u304d\u3099.txt" {
 		t.Errorf("past the end: %q", got)
 	}
+	// g goes to the parent row, which is no entry; past it, nothing.
 	press(m, "g", "k")
+	if _, ok := m.panes[0].current(); ok || m.panes[0].cursor != -1 {
+		t.Errorf("past the top: row %d", m.panes[0].cursor)
+	}
+	press(m, "j")
 	if got := cursorName(m, 0); got != "docs" {
-		t.Errorf("past the top: %q", got)
+		t.Errorf("down from the parent row: %q", got)
 	}
 	press(m, "ctrl+d")
 	if m.panes[0].cursor == 0 {
@@ -356,7 +361,7 @@ func TestEnterAndLeave(t *testing.T) {
 	if f.last(leftView) != "/home/me/src/bb/src" {
 		t.Fatalf("opened %q", f.last(leftView))
 	}
-	if got := plainLines(m)[3]; !strings.Contains(got, "reading…") {
+	if got := plainLines(m)[4]; !strings.Contains(got, "reading…") {
 		t.Errorf("while reading: %q", got)
 	}
 	result(m, f, leftView, file("main.go", 100))
@@ -385,7 +390,7 @@ func TestEnterFails(t *testing.T) {
 	if len(f.opened[leftView]) != 1 || m.view == nil {
 		t.Fatalf("a file was entered: %v", f.opened[leftView])
 	}
-	press(m, "esc", "g", "j", "j", "enter")
+	press(m, "esc", "g", "j", "j", "j", "enter")
 	if f.last(leftView) != "/home/me/src/bb/bin" {
 		t.Fatalf("the link was not tried: %q", f.last(leftView))
 	}
@@ -408,7 +413,7 @@ func TestEnterFails(t *testing.T) {
 func TestUnreadableStart(t *testing.T) {
 	m, f := start(t, keymap.Default(), 80, 12)
 	failure(m, f, leftView, &fs.PathError{Op: "open", Path: "/x", Err: syscall.EACCES})
-	if got := plainLines(m)[3]; !strings.Contains(got, "cannot read: permission denied") {
+	if got := plainLines(m)[4]; !strings.Contains(got, "cannot read: permission denied") {
 		t.Errorf("pane: %q", got)
 	}
 }
@@ -453,7 +458,7 @@ func TestGoneRow(t *testing.T) {
 	if r.Name != "build.sh" || !r.gone {
 		t.Fatalf("the cursor is on %+v", r)
 	}
-	if got := plainLines(m)[2+4]; !strings.Contains(got, "build.sh (gone)") {
+	if got := plainLines(m)[2+5]; !strings.Contains(got, "build.sh (gone)") {
 		t.Errorf("row: %q", got)
 	}
 	press(m, "space")

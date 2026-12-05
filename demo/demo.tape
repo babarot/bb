@@ -63,7 +63,7 @@ Tab
 Sleep 500ms
 Type "g"
 Sleep 300ms
-Type "j"
+Type "jj"
 Sleep 300ms
 Space
 Sleep 300ms

@@ -67,7 +67,7 @@ func (m *Model) do(a keymap.Action) tea.Cmd {
 	case "down":
 		p.moveTo(p.cursor + 1)
 	case "top":
-		p.moveTo(0)
+		p.moveTo(p.low())
 	case "bottom":
 		p.moveTo(len(p.rows()) - 1)
 	case "page_up":
@@ -133,6 +133,10 @@ func (m *Model) do(a keymap.Action) tea.Cmd {
 // under it points to: the engine says so when it is not one, and the pane
 // goes back.
 func (m *Model) enter(p *pane) tea.Cmd {
+	if p.cursor == -1 && p.hasParent() {
+		m.parent(p)
+		return nil
+	}
 	r, ok := p.current()
 	if !ok || r.gone {
 		return nil
@@ -156,8 +160,8 @@ func (m *Model) enter(p *pane) tea.Cmd {
 
 // parent opens the directory above p's, with the cursor on the one left.
 func (m *Model) parent(p *pane) {
-	up := filepath.Dir(p.path)
-	if up == p.path {
+	up := parentOf(p.path)
+	if up == "" {
 		return
 	}
 	// From the top of a zip, the cursor goes back onto the zip.

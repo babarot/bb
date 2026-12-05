@@ -131,14 +131,18 @@ func (m *Model) paneClick(i, x, y int) tea.Cmd {
 		m.scrollbarClick(m.paneScroller(p, room), y-2, 1+y)
 		return nil
 	}
-	row := p.top + y - 2
-	if row >= len(p.rows()) {
+	at := p.top + y - 2
+	if at >= p.lines() {
 		return nil
 	}
 	now := m.now()
-	double := m.last.occupied && m.last.pane == i && m.last.row == row && now.Sub(m.last.at) <= doubleClick
-	m.last = lastClick{at: now, pane: i, row: row, occupied: !double}
-	p.moveTo(row)
+	double := m.last.occupied && m.last.pane == i && m.last.row == at && now.Sub(m.last.at) <= doubleClick
+	m.last = lastClick{at: now, pane: i, row: at, occupied: !double}
+	p.moveTo(p.at(at))
+	if p.line(p.cursor) != at {
+		// A row not taken, such as one drawn while the directory is read.
+		return nil
+	}
 	if double {
 		return m.enter(p)
 	}
@@ -148,10 +152,10 @@ func (m *Model) paneClick(i, x, y int) tea.Cmd {
 // paneScroller is p's list as a scroller: moving it keeps the cursor on a
 // row shown.
 func (m *Model) paneScroller(p *pane, room int) scroller {
-	return scroller{first: p.top, room: room, total: len(p.rows()), set: func(first int) {
-		p.top = max(0, min(first, len(p.rows())-room))
-		if p.cursor < p.top || p.cursor >= p.top+room {
-			p.moveTo(max(p.top, min(p.cursor, p.top+room-1)))
+	return scroller{first: p.top, room: room, total: p.lines(), set: func(first int) {
+		p.top = max(0, min(first, p.lines()-room))
+		if cur := p.line(p.cursor); cur < p.top || cur >= p.top+room {
+			p.moveTo(p.at(max(p.top, min(cur, p.top+room-1))))
 		}
 	}}
 }

@@ -2,12 +2,12 @@
  bb  //  ~/src/bb    ~/src/bb                                                   
 ╭ ~/src/bb ────────────────────── apfs ╮╭ ~/src/bb ────────────────────────────╮
 │   NAME                         SIZE  ││   NAME                         SIZE  │
-│   file-110.txt                 9.8K ↑││   cannot read: permission denied     │
-│   file-111.txt                10.7K │││                                      │
+│   file-110.txt                 9.8K ↑││▏  ..                                 │
+│   file-111.txt                10.7K │││   cannot read: permission denied     │
 │   file-112.txt                11.7K │││                                      │
-│   file-113.txt                12.7K █││                                      │
+│   file-113.txt                12.7K │││                                      │
 │   file-114.txt                13.7K █││                                      │
-│   file-115.txt                14.6K │││                                      │
+│   file-115.txt                14.6K █││                                      │
 │   file-116.txt                15.6K │││                                      │
 │   file-117.txt                16.6K │││                                      │
 │   file-118.txt                17.6K │││                                      │
@@ -39,15 +39,18 @@ L4 4-33 fg=#e0e4f0 bg=#1e1e2e
 L4 33-38 fg=#8888a4 bg=#1e1e2e
 L4 38-39 fg=#b0b8d1 bg=#1e1e2e
 L4 39-40 fg=#96bfff bg=#1e1e2e
-L4 40-44 fg=#525270 bg=#1e1e2e
-L4 44-79 fg=#f5a3b5 bg=#1e1e2e
+L4 40-41 fg=#525270 bg=#1e1e2e
+L4 41-44 fg=#706f87 bg=#1e1e2e
+L4 44-79 fg=#96bfff bg=#1e1e2e
 L4 79-80 fg=#525270 bg=#1e1e2e
 L5 0-4 fg=#96bfff bg=#1e1e2e
 L5 4-32 fg=#e0e4f0 bg=#1e1e2e
 L5 32-38 fg=#8888a4 bg=#1e1e2e
 L5 38-39 fg=#3b3b52 bg=#1e1e2e
 L5 39-40 fg=#96bfff bg=#1e1e2e
-L5 40-80 fg=#525270 bg=#1e1e2e
+L5 40-44 fg=#525270 bg=#1e1e2e
+L5 44-79 fg=#f5a3b5 bg=#1e1e2e
+L5 79-80 fg=#525270 bg=#1e1e2e
 L6 0-4 fg=#96bfff bg=#1e1e2e
 L6 4-32 fg=#e0e4f0 bg=#1e1e2e
 L6 32-38 fg=#8888a4 bg=#1e1e2e
@@ -56,7 +59,8 @@ L6 39-40 fg=#96bfff bg=#1e1e2e
 L6 40-80 fg=#525270 bg=#1e1e2e
 L7 0-4 fg=#96bfff bg=#1e1e2e
 L7 4-32 fg=#e0e4f0 bg=#1e1e2e
-L7 32-39 fg=#8888a4 bg=#1e1e2e
+L7 32-38 fg=#8888a4 bg=#1e1e2e
+L7 38-39 fg=#3b3b52 bg=#1e1e2e
 L7 39-40 fg=#96bfff bg=#1e1e2e
 L7 40-80 fg=#525270 bg=#1e1e2e
 L8 0-4 fg=#96bfff bg=#1e1e2e
@@ -66,8 +70,7 @@ L8 39-40 fg=#96bfff bg=#1e1e2e
 L8 40-80 fg=#525270 bg=#1e1e2e
 L9 0-4 fg=#96bfff bg=#1e1e2e
 L9 4-32 fg=#e0e4f0 bg=#1e1e2e
-L9 32-38 fg=#8888a4 bg=#1e1e2e
-L9 38-39 fg=#3b3b52 bg=#1e1e2e
+L9 32-39 fg=#8888a4 bg=#1e1e2e
 L9 39-40 fg=#96bfff bg=#1e1e2e
 L9 40-80 fg=#525270 bg=#1e1e2e
 L10 0-4 fg=#96bfff bg=#1e1e2e

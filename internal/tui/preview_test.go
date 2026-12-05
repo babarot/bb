@@ -90,7 +90,7 @@ func TestPreview(t *testing.T) {
 		t.Errorf("the other pane is still drawn:\n%s", s)
 	}
 	// A file cannot drive the terminal through the preview.
-	press(m, "g", "j", "j", "j")
+	press(m, "g", "j", "j", "j", "j")
 	settle(m)
 	if r := m.render(); strings.Contains(r, "\x1b[2J") || !strings.Contains(screen(m), "^[[2Jcleared") {
 		t.Errorf("the escape in the file reached the screen:\n%s", screen(m))
@@ -101,7 +101,7 @@ func TestPreview(t *testing.T) {
 	if !strings.Contains(screen(m), "00000000  00 01 02 61 ff") {
 		t.Errorf("no hex:\n%s", screen(m))
 	}
-	press(m, "g")
+	press(m, "g", "j")
 	settle(m)
 	if !strings.Contains(screen(m), "docs/ is a directory") {
 		t.Errorf("the directory is not said:\n%s", screen(m))
