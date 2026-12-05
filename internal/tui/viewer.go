@@ -80,6 +80,7 @@ func (m *Model) closeViewer() tea.Cmd {
 	cmd := m.syncSlot(&m.view.slot, nil, image.Point{})
 	m.view.cancel()
 	m.view = nil
+	m.drag = nil
 	return cmd
 }
 

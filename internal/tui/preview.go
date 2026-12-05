@@ -627,9 +627,10 @@ func (m *Model) previewScroller() scroller {
 
 // viewerScroller is the viewer's text as a scroller.
 func (m *Model) viewerScroller() scroller {
-	room := m.viewerRoom()
-	return scroller{first: m.view.top, room: room, total: len(m.viewerLines(m.view)), set: func(first int) {
-		m.view.top = max(0, min(first, len(m.viewerLines(m.view))-room))
+	// Bound to the viewer open now: a drag outlives nothing it scrolls.
+	v, room := m.view, m.viewerRoom()
+	return scroller{first: v.top, room: room, total: len(m.viewerLines(v)), set: func(first int) {
+		v.top = max(0, min(first, len(m.viewerLines(v))-room))
 	}}
 }
 

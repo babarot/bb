@@ -377,3 +377,18 @@ func TestJobListCap(t *testing.T) {
 		t.Errorf("%d lines for a body of %d:\n%s", len(jl), m.bodyHeight(), strings.Join(jl, "\n"))
 	}
 }
+
+// Closing the viewer while its scrollbar is dragged ends the drag.
+func TestViewerClosedWhileDragged(t *testing.T) {
+	m, f := loaded(t)
+	f.files = map[string][]byte{"/home/me/src/bb/README.md": []byte(strings.Repeat("line\n", 100))}
+	press(m, "G", "k", "k", "k", "enter")
+	settle(m)
+	m.render()
+	m.mouse(tea.MouseClickMsg{X: m.width - 2, Y: 8, Button: tea.MouseLeft})
+	if m.drag == nil {
+		t.Fatal("no drag on the track")
+	}
+	press(m, "esc")
+	m.mouse(tea.MouseMotionMsg{X: m.width - 2, Y: 12, Button: tea.MouseLeft})
+}
