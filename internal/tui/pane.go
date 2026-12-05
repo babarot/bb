@@ -169,6 +169,9 @@ func (p *pane) apply(ev engine.Event) (ok bool, failed error) {
 // follow keeps the cursor on the name it was on. When the name is gone,
 // its row, as prev had it, stays where it was, marked gone, with the
 // cursor on it.
+//
+// A gone row whose name comes back is no longer gone: the cursor stays on
+// it as the file it was on.
 func (p *pane) follow(prev []row) {
 	if p.gone != nil && p.index(p.gone.Name) >= 0 {
 		p.gone = nil

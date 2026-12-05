@@ -434,6 +434,12 @@ func (e *Engine) finish(v View, id, gen uint64, path string, vol *model.Volume, 
 		} else {
 			vw.last, vw.lastErr = kept, ""
 		}
+		if err != nil {
+			// A watch can die without a word (its directory replaced): a
+			// read that fails hands the directory to the polls, and the
+			// next read that succeeds watches it again.
+			e.unwatch(vw)
+		}
 		if err == nil && !vol.Network && vw.watched != path && !vw.watching {
 			e.unwatch(vw)
 			vw.watching = true
@@ -510,18 +516,24 @@ func (e *Engine) watch(v View, gen uint64, path string, entries int) {
 		case <-e.ctx.Done():
 			return
 		case _, ok := <-changes:
+			e.mu.Lock()
+			vw := e.views[v]
+			if vw == nil || vw.gen != gen || vw.watched != path {
+				e.mu.Unlock()
+				return
+			}
+			if !ok {
+				// The watch ended by itself (the directory went): the polls
+				// read it from now, and a read that succeeds watches it
+				// again.
+				e.unwatch(vw)
+			}
+			e.schedule(v, vw, prioPoll)
+			e.mu.Unlock()
 			if !ok {
 				return
 			}
 		}
-		e.mu.Lock()
-		vw := e.views[v]
-		if vw == nil || vw.gen != gen || vw.watched != path {
-			e.mu.Unlock()
-			return
-		}
-		e.schedule(v, vw, prioPoll)
-		e.mu.Unlock()
 	}
 }
 

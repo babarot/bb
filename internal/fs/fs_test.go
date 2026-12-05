@@ -174,3 +174,30 @@ func TestWatch(t *testing.T) {
 		t.Error("a directory that is not there was watched")
 	}
 }
+
+// A watch whose directory is removed ends by itself.
+func TestWatchEndsWhenTheDirectoryGoes(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "d")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	changes, stop, err := Disk{}.Watch(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case _, ok := <-changes:
+			if !ok {
+				return
+			}
+		case <-deadline:
+			t.Fatal("the watch did not end")
+		}
+	}
+}

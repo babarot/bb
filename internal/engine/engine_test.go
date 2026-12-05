@@ -129,8 +129,8 @@ func (f *fakeFS) Watch(path string, entries int) (<-chan struct{}, func(), error
 		f.stopped[path]++
 		if f.watches[path] == ch {
 			delete(f.watches, path)
+			close(ch)
 		}
-		close(ch)
 	}), nil
 }
 
@@ -147,6 +147,19 @@ func (f *fakeFS) notify(path string) bool {
 		}
 	}
 	return ok
+}
+
+// end ends the watch of path by itself, as when the directory goes.
+func (f *fakeFS) end(t *testing.T, path string) {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ch, ok := f.watches[path]
+	if !ok {
+		t.Fatalf("no watch of %s", path)
+	}
+	delete(f.watches, path)
+	close(ch)
 }
 
 func (f *fakeFS) stops(path string) int {
@@ -404,6 +417,38 @@ func TestWatchedDirectory(t *testing.T) {
 	waitFor(t, func() bool { return f.stops("/a") == 1 })
 	if f.notify("/a") {
 		t.Error("the watch of a directory left is live")
+	}
+}
+
+// A watch that ends by itself, as when its directory goes, hands the
+// directory to the polls, and a read that succeeds watches it again.
+func TestAWatchThatEndsIsPolled(t *testing.T) {
+	f := newFakeFS()
+	f.set("/a", "x")
+	f.watchable["/a"] = true
+	e, clock := start(t, f)
+	e.Open(1, "/a")
+	idle(t, e)
+	drain(e)
+	reads := f.readsOf("/a")
+	f.end(t, "/a")
+	waitFor(t, func() bool { return f.readsOf("/a") > reads })
+	idle(t, e)
+	if !f.notify("/a") {
+		t.Fatal("not watched again after a read that succeeded")
+	}
+	f.mu.Lock()
+	f.watchable["/a"] = false
+	f.mu.Unlock()
+	reads = f.readsOf("/a")
+	f.end(t, "/a")
+	waitFor(t, func() bool { return f.readsOf("/a") > reads })
+	idle(t, e)
+	reads = f.readsOf("/a")
+	clock.tick(t, pollLocal)
+	idle(t, e)
+	if f.readsOf("/a") != reads+1 {
+		t.Errorf("not polled after the watch ended: %d reads, want %d", f.readsOf("/a"), reads+1)
 	}
 }
 

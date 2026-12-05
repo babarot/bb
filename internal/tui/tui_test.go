@@ -195,6 +195,22 @@ func TestEveryLineFillsTheWidth(t *testing.T) {
 	}
 }
 
+// A line cut where a wide character stands is still as wide as the
+// terminal: in the header, and in the log area.
+func TestCutAtAWideCharacter(t *testing.T) {
+	recs := logging.NewRecords(10, func() time.Time { return clock })
+	slog.New(recs.Handler(slog.LevelDebug)).Info("enter", logging.KeyDir, "/home/me/日本語/日本語/日本語/日本語/日本語")
+	for w := 10; w <= 70; w++ {
+		m, f := start(t, keymap.Default(), w, 24, func(s *Settings) { s.Records = recs; s.Dir = "/home/me/日本語の長いディレクトリ名" })
+		result(m, f, leftView, file("日本語のとても長いファイルの名前.txt", 1))
+		for i, l := range strings.Split(m.render(), "\n") {
+			if got := lipgloss.Width(l); got != w {
+				t.Errorf("width %d: line %d is %d cells: %q", w, i, got, ansi.Strip(l))
+			}
+		}
+	}
+}
+
 // The cursor moves by the nav keys, and tab moves to the other pane.
 func TestMove(t *testing.T) {
 	m, _ := loaded(t)

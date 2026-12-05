@@ -495,7 +495,7 @@ func (m *Model) activities() []string { return nil }
 
 // line is a line being drawn: styled runs, and how many cells they take.
 type line struct {
-	b strings.Builder
+	s string
 	w int
 }
 
@@ -504,12 +504,12 @@ func (l *line) add(st lipgloss.Style, text string) {
 	if text == "" {
 		return
 	}
-	l.b.WriteString(st.Render(text))
+	l.s += st.Render(text)
 	l.w += ansi.StringWidth(text)
 }
 
 func (l *line) addLine(o line) {
-	l.b.WriteString(o.b.String())
+	l.s += o.s
 	l.w += o.w
 }
 
@@ -525,20 +525,21 @@ func (l *line) cut(w int) line {
 	if l.w <= w {
 		return *l
 	}
+	// A wide character that does not fit is dropped whole, which can
+	// leave the line a cell short of w: measure what is left.
 	var o line
-	o.b.WriteString(ansi.Truncate(l.b.String(), w, "…"))
-	o.w = w
+	o.s = ansi.Truncate(l.s, w, "…")
+	o.w = ansi.StringWidth(o.s)
 	return o
 }
 
 // fill is the line padded or cut to exactly w cells.
 func (l *line) fill(st lipgloss.Style, w int) string {
 	if l.w > w {
-		c := l.cut(w)
-		return c.b.String()
+		*l = l.cut(w)
 	}
 	l.pad(st, w)
-	return l.b.String()
+	return l.s
 }
 
 // fit is s, plain text, cut with "…" or padded to w cells.
