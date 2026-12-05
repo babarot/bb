@@ -58,6 +58,8 @@ type shown struct {
 	// dump; light is the theme they were made in.
 	lines []string
 	light bool
+	// noted are lines with the note that they are cut, made once.
+	noted []string
 	// blocks caches the image in half blocks, for the cells it was drawn
 	// in: drawing reads every pixel, and the screen is drawn often.
 	blocks     []string
@@ -70,8 +72,11 @@ func (m *Model) shownLines(s *shown) []string {
 	if s.read >= s.size || len(s.lines) == 0 {
 		return s.lines
 	}
-	note := m.st.label.Render(fmt.Sprintf("(the first %s of %s)", human(s.read), human(s.size)))
-	return append(slices.Clip(s.lines), note)
+	if s.noted == nil {
+		note := m.st.label.Render(fmt.Sprintf("(the first %s of %s)", human(s.read), human(s.size)))
+		s.noted = append(slices.Clip(s.lines), note)
+	}
+	return s.noted
 }
 
 // previewState is the preview: whether it is on, and the file it shows.

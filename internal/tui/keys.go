@@ -78,7 +78,11 @@ func (m *Model) do(a keymap.Action) tea.Cmd {
 	case "preview":
 		m.preview.on = !m.preview.on
 		if !m.preview.on {
-			m.preview.want, m.preview.cur = "", nil
+			if m.preview.cancel != nil {
+				m.preview.cancel()
+			}
+			m.preview.gen++
+			m.preview.want, m.preview.cur, m.preview.cancel = "", nil, nil
 		}
 	case "retry":
 		m.retry(p)
