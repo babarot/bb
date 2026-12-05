@@ -390,6 +390,13 @@ func (e *Engine) finish(v View, id, gen uint64, path string, vol *model.Volume, 
 	}
 	if vw.gen == gen && e.ctx.Err() == nil {
 		vw.vol = vol
+		// The entries are compared with the next read's from a copy, made
+		// before the event is sent: the screen owns the entries it gets,
+		// and may sort them at once.
+		var kept []model.Entry
+		if err == nil {
+			kept = slices.Clone(entries)
+		}
 		if e.changed(vw, entries, err) || p == prioUser || !vw.sent {
 			ev := Event{View: v, Gen: gen, Listing: model.Listing{Path: path, Volume: *vol, Entries: entries, ReadAt: readAt}, Err: err}
 			if err != nil {
@@ -401,9 +408,7 @@ func (e *Engine) finish(v View, id, gen uint64, path string, vol *model.Volume, 
 		if err != nil {
 			vw.last, vw.lastErr = nil, err.Error()
 		} else {
-			// A copy: the screen has the entries sent, and must not be able
-			// to change what the next read is compared with.
-			vw.last, vw.lastErr = slices.Clone(entries), ""
+			vw.last, vw.lastErr = kept, ""
 		}
 	}
 	vw.running = false

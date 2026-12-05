@@ -305,6 +305,24 @@ func TestPollSendsOnlyChanges(t *testing.T) {
 	}
 }
 
+// The screen owns the entries it gets: changing them at once neither races
+// with the engine nor changes what the next read is compared with.
+func TestTheScreenOwnsTheEntries(t *testing.T) {
+	f := newFakeFS()
+	f.set("/a", "x", "y")
+	e, clock := start(t, f)
+	e.Open(1, "/a")
+	ev := <-e.Events()
+	slices.Reverse(ev.Listing.Entries)
+	ev.Listing.Entries[0].Name = "changed"
+	idle(t, e)
+	clock.tick(t, pollLocal)
+	idle(t, e)
+	if evs := drain(e); len(evs) != 0 {
+		t.Fatalf("an unchanged directory was sent after the screen changed its entries: %+v", evs)
+	}
+}
+
 // Reload sends the directory even when nothing changed.
 func TestReloadAlwaysSends(t *testing.T) {
 	f := newFakeFS()
