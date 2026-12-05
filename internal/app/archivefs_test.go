@@ -128,6 +128,12 @@ func TestArchiveFSReads(t *testing.T) {
 	if p, _ := a.RealPath(z + ":/x"); p != real+":/x" {
 		t.Errorf("real path %q", p)
 	}
+	ch, stop, err := a.Watch(z+":/x", 1)
+	stop()
+	stop()
+	if _, open := <-ch; err != nil || open {
+		t.Error("stopping a watch in a zip does not end it")
+	}
 	if err := a.Mkdir(z + ":/new"); err == nil {
 		t.Error("made a directory in a zip")
 	}

@@ -784,3 +784,21 @@ func TestMoveAcrossVolumesDeletesOnlyWhatWasCopied(t *testing.T) {
 		t.Errorf("left: %v", l)
 	}
 }
+
+// An extract's name is never one that leaves the destination.
+func TestExtractName(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "src", "f"), "x")
+	if err := os.Mkdir(filepath.Join(dir, "out"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, as := range []string{"..", ".", "a/b"} {
+		j := run(t, &disk{}, engine.JobSpec{Kind: engine.JobExtract, Sources: []string{filepath.Join(dir, "src")}, Dest: filepath.Join(dir, "out"), As: as}, nil)
+		if len(j.Failed) != 1 || !strings.Contains(j.Failed[0].Err.Error(), "not a name") {
+			t.Errorf("%q: %v %v", as, j.State, j.Failed)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "f")); err == nil {
+		t.Error("written above the destination")
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"sync"
 
 	"github.com/babarot/bb/internal/archive"
 	"github.com/babarot/bb/internal/engine"
@@ -67,7 +68,9 @@ func (a *archiveFS) Volume(path string) (model.Volume, error) {
 // Watch never tells of a change inside a zip: it is read as it was.
 func (a *archiveFS) Watch(path string, entries int) (<-chan struct{}, func(), error) {
 	if inside(path) {
-		return make(chan struct{}), func() {}, nil
+		ch := make(chan struct{})
+		var once sync.Once
+		return ch, func() { once.Do(func() { close(ch) }) }, nil
 	}
 	return a.Disk.Watch(path, entries)
 }

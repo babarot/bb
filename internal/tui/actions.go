@@ -282,9 +282,10 @@ func (m *Model) extract(p *pane) {
 		m.line.Refuse(m.now(), "extract: "+r.disp+" is not a zip")
 		return
 	}
+	// ".zip", "..zip" and "...zip" leave no name of their own.
 	as := r.Name[:len(r.Name)-len(".zip")]
-	if as == "" {
-		as = "zip"
+	if strings.Trim(as, ".") == "" {
+		as = r.Name + "-extracted"
 	}
 	m.start(p, engine.JobSpec{Kind: engine.JobExtract, Sources: []string{filepath.Join(p.path, r.Name) + model.ArchiveMark}, Dest: p.path, As: as})
 	m.line.Say(m.now(), "extracting "+r.disp+" to "+name.Display(as))

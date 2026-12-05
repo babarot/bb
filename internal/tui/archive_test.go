@@ -94,6 +94,16 @@ func TestExtract(t *testing.T) {
 	if !strings.Contains(screen(m), "extracting a.zip to a") {
 		t.Errorf("not said:\n%s", screen(m))
 	}
+	// A name with nothing before .zip but dots is no name of its own.
+	for _, n := range []string{".zip", "..zip", "...zip"} {
+		f.started = nil
+		result(m, f, leftView, file(n, 1))
+		onto(t, m, n)
+		press(m, "U")
+		if len(f.started) != 1 || f.started[0].As != n+"-extracted" {
+			t.Errorf("%s extracts as %+v, cursor %q:\n%s", n, f.started, cursorName(m, 0), screen(m))
+		}
+	}
 }
 
 // The preview of a zip lists what is at its top.

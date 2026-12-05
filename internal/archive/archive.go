@@ -113,7 +113,9 @@ func read(p string) (*Archive, error) {
 				if c.modTime.IsZero() {
 					c.modTime = fi.ModTime()
 				}
-				if perm := zf.Mode().Perm(); perm != 0 {
+				// Windows zips say 0666 and 0777: no one else may
+				// write what bb extracts.
+				if perm := zf.Mode().Perm() &^ 0o022; perm != 0 {
 					c.perm = perm
 				} else if !c.dir {
 					c.perm = 0o644

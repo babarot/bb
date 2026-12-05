@@ -88,6 +88,7 @@ func TestTree(t *testing.T) {
 		entry{name: "link", body: "top.txt", mode: fs.ModeSymlink | 0o777},
 		entry{name: sjis(t, `表\データ.txt`), body: "sjis", nonUTF8: true},
 		entry{name: "ok/./fine.txt", body: "fine"},
+		entry{name: "open.txt", body: "x", mode: 0o666},
 	)
 	a, err := read(p)
 	if err != nil {
@@ -98,7 +99,7 @@ func TestTree(t *testing.T) {
 		t.Errorf("skipped %d", a.Skipped)
 	}
 	for _, tt := range []struct{ dir, want string }{
-		{"", "a/ link@ ok/ top.txt 表/"},
+		{"", "a/ link@ ok/ open.txt top.txt 表/"},
 		{"a", "b/"},
 		{"a/b", "deep.txt"},
 		{"表", "データ.txt"},
@@ -118,6 +119,9 @@ func TestTree(t *testing.T) {
 	}
 	if id, _ := a.Identify("link"); id.Kind != model.KindOther {
 		t.Errorf("a link is %v, which would be copied", id.Kind)
+	}
+	if id, _ := a.Identify("open.txt"); id.Perm != 0o644 {
+		t.Errorf("open.txt extracts as %v, which others may write", id.Perm)
 	}
 	if id, _ := a.Identify("nope"); id.Exists {
 		t.Error("nope exists")

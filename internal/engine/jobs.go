@@ -534,6 +534,9 @@ func (j *jobRun) copy(src, dstDir string, done *[]copied, depth int) (bool, erro
 	name := filepath.Base(src)
 	if depth == 0 && j.state.Spec.As != "" {
 		name = j.state.Spec.As
+		if name == "." || name == ".." || strings.ContainsRune(name, '/') {
+			return false, fmt.Errorf("%q is not a name a directory can have here", name)
+		}
 	}
 	dst := filepath.Join(dstDir, name)
 	sid, err := fsys.Identify(src)
