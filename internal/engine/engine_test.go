@@ -894,3 +894,66 @@ func TestStuckMountHoldsOnlyItself(t *testing.T) {
 		}
 	}
 }
+
+// namesFS is a fakeFS that reads the names of a directory first.
+type namesFS struct{ *fakeFS }
+
+func (n namesFS) ReadNames(_ context.Context, path string) ([]model.Entry, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var es []model.Entry
+	for _, e := range n.dirs[path] {
+		es = append(es, model.Entry{Name: e.Name, Kind: e.Kind})
+	}
+	return es, nil
+}
+
+// On a network volume, an FS that reads names first sends them before
+// the whole listing; a local one, and a poll, send only the listing.
+func TestNamesFirst(t *testing.T) {
+	f := newFakeFS()
+	f.set("/net/d", "a", "b")
+	f.network["/net/d"] = true
+	f.set("/local", "x")
+	open := f.gate("/net/d")
+	e, clock := start(t, namesFS{f})
+	gen := e.Open(1, "/net/d")
+	ev := next(t, e)
+	if !ev.Listing.Partial || ev.Gen != gen || len(ev.Listing.Entries) != 2 || !ev.Listing.Volume.Network {
+		t.Fatalf("first: %+v", ev)
+	}
+	open()
+	if ev := next(t, e); ev.Listing.Partial || len(ev.Listing.Entries) != 2 {
+		t.Fatalf("then: %+v", ev)
+	}
+	e.Open(2, "/local")
+	if ev := next(t, e); ev.Listing.Partial {
+		t.Errorf("local: %+v", ev)
+	}
+	f.set("/net/d", "a", "b", "c")
+	clock.tick(t, pollNetwork)
+	idle(t, e)
+	for {
+		select {
+		case ev := <-e.Events():
+			if ev.Listing.Partial {
+				t.Errorf("a poll sent names: %+v", ev)
+			}
+			continue
+		default:
+		}
+		break
+	}
+}
+
+// next is e's next event.
+func next(t *testing.T, e *Engine) Event {
+	t.Helper()
+	select {
+	case ev := <-e.Events():
+		return ev
+	case <-time.After(5 * time.Second):
+		t.Fatal("no event")
+	}
+	return Event{}
+}

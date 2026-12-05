@@ -34,3 +34,19 @@ func (Disk) ReadDir(ctx context.Context, path string) ([]model.Entry, error) {
 	sortByName(es)
 	return es, nil
 }
+
+// ReadNames reads the names and kinds of the entries of the directory at
+// path, sorted by name, with no call per entry: what ReadDir gives in one
+// call each, on a network volume, comes later.
+func (Disk) ReadNames(_ context.Context, path string) ([]model.Entry, error) {
+	des, err := os.ReadDir(path)
+	if err != nil {
+		return nil, err
+	}
+	es := make([]model.Entry, 0, len(des))
+	for _, de := range des {
+		es = append(es, model.Entry{Name: de.Name(), Kind: kindOf(de.Type())})
+	}
+	sortByName(es)
+	return es, nil
+}

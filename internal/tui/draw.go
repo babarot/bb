@@ -377,14 +377,20 @@ func (m *Model) drawRow(p *pane, active bool, i int, c columns, w int) line {
 	}
 	if c.size > 0 {
 		size := "-"
-		if r.Kind != model.KindDir {
+		switch {
+		case r.pending:
+			// Still being read: a mark that does not move.
+			size = "·"
+		case r.Kind != model.KindDir:
 			size = human(r.Size)
 		}
 		l.add(on(m.st.label), " "+rjust(size, c.size))
 	}
 	if c.mod > 0 {
 		mod := ""
-		if !r.ModTime.IsZero() {
+		if r.pending {
+			mod = "·"
+		} else if !r.ModTime.IsZero() {
 			mod = r.ModTime.In(m.loc).Format("06-01-02 15:04")
 		}
 		l.add(on(m.st.label), " "+fit(mod, c.mod)+" ")

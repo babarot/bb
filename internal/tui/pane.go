@@ -16,6 +16,9 @@ type row struct {
 	model.Entry
 	// disp is the name to draw (see name.Display).
 	disp string
+	// pending marks an entry known by its name and kind alone: its size
+	// and time are still being read.
+	pending bool
 	// gone marks an entry that left the directory while the cursor was on
 	// it: it stays, as it was last seen, until the cursor leaves it.
 	gone bool
@@ -152,6 +155,11 @@ func (p *pane) apply(ev engine.Event) (ok bool, failed error) {
 	p.from = ""
 	prev := p.list
 	p.list = rowsOf(p.shown(ev.Listing.Entries))
+	if ev.Listing.Partial {
+		for i := range p.list {
+			p.list[i].pending = true
+		}
+	}
 	for n := range p.marks {
 		if p.index(n) < 0 {
 			delete(p.marks, n)

@@ -32,6 +32,13 @@ import (
 	"github.com/babarot/bb/internal/policy"
 )
 
+// NameLister is an FS that can read the names of a directory alone much
+// faster than its entries: on a network volume, the engine sends them
+// first, and the entries when they come.
+type NameLister interface {
+	ReadNames(ctx context.Context, path string) ([]model.Entry, error)
+}
+
 // FS is what the engine reads the disk through.
 type FS interface {
 	// ReadDir reads the entries of the directory at path, sorted by name.
@@ -491,12 +498,31 @@ func (e *Engine) read(ctx context.Context, v View, id, gen uint64, path string, 
 	start := time.Now()
 	if err == nil {
 		e.noteRead(path)
+		if nl, ok := e.fs.(NameLister); ok && vol.Network && p == prioUser {
+			// The names first, where the rest takes a call per entry.
+			if names, nerr := nl.ReadNames(ctx, path); nerr == nil {
+				e.partial(v, id, gen, path, vol, names, start)
+			}
+		}
 		entries, err = e.fs.ReadDir(ctx, path)
 		lim.release()
 	}
 	e.log.Debug("read", logging.KeyDir, path, logging.KeyEntries, len(entries), logging.KeyFS, vol.FSType,
 		logging.KeyDurationMS, time.Since(start).Milliseconds(), logging.KeyErr, errString(err))
 	e.finish(v, id, gen, path, vol, entries, err, p, start)
+}
+
+// partial sends the names of a read still running, when it is still
+// wanted and nothing was sent for its open yet. It is not kept: changes
+// are told from the whole listing that follows.
+func (e *Engine) partial(v View, id, gen uint64, path string, vol *model.Volume, names []model.Entry, readAt time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	vw := e.views[v]
+	if vw == nil || vw.reading != id || vw.gen != gen || vw.sent || e.ctx.Err() != nil {
+		return
+	}
+	e.events.push(Event{View: v, Gen: gen, Listing: model.Listing{Path: path, Volume: *vol, Entries: names, ReadAt: readAt, Partial: true}})
 }
 
 // noteRead marks a read of path that starts while path is held.

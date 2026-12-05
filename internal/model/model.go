@@ -74,6 +74,10 @@ type Listing struct {
 	Volume  Volume
 	Entries []Entry
 	ReadAt  time.Time
+	// Partial is a listing of names and kinds alone, sent first where
+	// reading the rest takes one call per entry: sizes, times and the rest
+	// follow in the listing after it.
+	Partial bool
 }
 
 // Identity is what tells one file from another: the device and the inode
