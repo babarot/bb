@@ -52,10 +52,6 @@ func Load(r io.Reader) (*Dict, error) {
 	return d, nil
 }
 
-// maxWords is the most words of the dictionary a query matches with: a
-// query of one letter starts the readings of tens of thousands.
-const maxWords = 20000
-
 // Matcher says whether a name has what a query finds in it.
 type Matcher struct {
 	root *node
@@ -79,27 +75,35 @@ func Compile(d *Dict, query string) *Matcher {
 	if !isASCII(q) {
 		return m
 	}
-	kana, rest := toHiragana(q)
-	n := 0
-	for _, c := range completions(rest) {
-		h := kana + c
-		if h == q {
-			continue
-		}
-		m.add(h)
-		m.add(toKatakana(h))
-		if d == nil {
-			continue
-		}
-		i := sort.SearchStrings(d.yomi, h)
-		for ; i < len(d.yomi) && strings.HasPrefix(d.yomi[i], h) && n < maxWords; i++ {
-			for _, w := range d.words[i] {
-				m.add(strings.ToLower(w))
-				n++
+	for _, sp := range spellings(q) {
+		kana, rest := toHiragana(sp)
+		for _, c := range completions(rest) {
+			if h := kana + c; h != q {
+				m.add(h)
+				m.add(toKatakana(h))
+				m.addWords(d, h)
 			}
 		}
 	}
+	// Words the dictionary reads in letters: "test" is テスト.
+	m.addWords(d, q)
 	return m
+}
+
+// addWords adds the words of d whose reading starts with prefix. A word
+// in ASCII is left out: the query itself finds ASCII, and the dictionary
+// has words such as O (酸素, さんそ) and 3 (さん) that are in most names.
+func (m *Matcher) addWords(d *Dict, prefix string) {
+	if d == nil {
+		return
+	}
+	for i := sort.SearchStrings(d.yomi, prefix); i < len(d.yomi) && strings.HasPrefix(d.yomi[i], prefix); i++ {
+		for _, w := range d.words[i] {
+			if !isASCII(w) {
+				m.add(strings.ToLower(w))
+			}
+		}
+	}
 }
 
 func isASCII(s string) bool {

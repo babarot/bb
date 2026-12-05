@@ -13,6 +13,11 @@ const dict = `;; a comment
 きって	切手
 しゃしん	写真
 とうきょう	東京
+おんな	女
+しんぶん	新聞
+まっちゃ	抹茶
+さんそ	O
+test	テスト
 `
 
 func TestToHiragana(t *testing.T) {
@@ -54,6 +59,12 @@ func TestMatch(t *testing.T) {
 		{"tokyo", "東京", false}, // とうきょう, not ときょ
 		{"toukyou", "東京", true},
 		{"写真", "写真.jpg", true},
+		{"onna", "女の子", true},
+		{"onnna", "女の子", true},
+		{"shimbun", "新聞", true},
+		{"matcha", "抹茶", true},
+		{"test", "テスト結果", true},
+		{"sanso", "foo.go", false},
 		{"", "anything", false},
 	} {
 		if got := Compile(d, tt.query).Match(tt.name); got != tt.want {
@@ -89,7 +100,49 @@ func TestRealDict(t *testing.T) {
 	if took := time.Since(start); took > 100*time.Millisecond {
 		t.Errorf("k compiled in %v", took)
 	}
+	// Every word read with a kana that k starts is matched.
+	for range 3 {
+		if m := Compile(d, "k"); !m.Match("漢字") || !m.Match("会社") || !m.Match("切手") {
+			t.Error("k misses a word")
+		}
+	}
 	if !Compile(d, "kanji").Match("漢字") {
 		t.Error("漢字 is not found")
+	}
+}
+
+// Readings a Japanese user types, against the real dictionary.
+func TestRealDictReadings(t *testing.T) {
+	path := os.Getenv("BB_MIGEMO_DICT")
+	if path == "" {
+		t.Skip("BB_MIGEMO_DICT is not set")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	d, err := Load(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		query, name string
+		want        bool
+	}{
+		{"onna", "女の子.txt", true},
+		{"annai", "案内状.pdf", true},
+		{"konnichiha", "こんにちは.md", true},
+		{"onnna", "女の子.txt", true},
+		{"shimbun", "新聞.pdf", true},
+		{"matcha", "抹茶.jpg", true},
+		{"test", "テスト結果.csv", true},
+		{"sa", "Documents", false}, // 酸素 is O in the dictionary
+		{"n", "report-2024.pdf", false},
+		{"ta", "music", false},
+	} {
+		if got := Compile(d, tt.query).Match(tt.name); got != tt.want {
+			t.Errorf("%q in %q: %v, want %v", tt.query, tt.name, got, tt.want)
+		}
 	}
 }

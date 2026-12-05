@@ -1,6 +1,9 @@
 package migemo
 
-import "strings"
+import (
+	"sort"
+	"strings"
+)
 
 // romaji is how romaji is read as hiragana, both Hepburn and kunrei
 // spellings, with l and x for the small kana.
@@ -81,6 +84,14 @@ func toHiragana(s string) (kana, rest string) {
 		}
 		c := s[i]
 		switch {
+		// tch is っち: "matcha".
+		case c == 't' && strings.HasPrefix(s[i+1:], "ch"):
+			b.WriteString("っ")
+			i++
+		// m before b, p or m is ん: "shimbun".
+		case c == 'm' && i+1 < len(s) && strings.ContainsRune("bpm", rune(s[i+1])):
+			b.WriteString("ん")
+			i++
 		// A doubled consonant is a small tsu: "kk" in "kitte".
 		case i+1 < len(s) && s[i+1] == c && isConsonant(c) && c != 'n':
 			b.WriteString("っ")
@@ -132,6 +143,36 @@ func completions(rest string) []string {
 	}
 	if rest == "n" && !seen["ん"] {
 		out = append(out, "ん")
+	}
+	sort.Strings(out)
+	return out
+}
+
+// spellings are the ways s may be meant: nn before a vowel or y is ん
+// and a vowel as an IME reads it, or ん and the n row as Hepburn writes
+// it ("onna" is おんな). The first few such places are tried both ways.
+func spellings(s string) []string {
+	var at []int
+	for i := 0; i+2 < len(s) && len(at) < 3; i++ {
+		if s[i] == 'n' && s[i+1] == 'n' && strings.ContainsRune("aiueoy", rune(s[i+2])) {
+			at = append(at, i)
+			i++
+		}
+	}
+	out := make([]string, 0, 1<<len(at))
+	for mask := range 1 << len(at) {
+		var b strings.Builder
+		prev := 0
+		for k, i := range at {
+			if mask&(1<<k) != 0 {
+				// n' is ん, so the n after it starts the n row.
+				b.WriteString(s[prev : i+1])
+				b.WriteString("'")
+				prev = i + 1
+			}
+		}
+		b.WriteString(s[prev:])
+		out = append(out, b.String())
 	}
 	return out
 }

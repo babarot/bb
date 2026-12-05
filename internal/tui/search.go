@@ -76,6 +76,7 @@ func (m *Model) searchKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch {
 	case k == keymap.Back:
 		p.moveTo(s.from)
+		m.lastQuery = s.in.String()
 		m.search = nil
 		return nil
 	case k == "enter":
@@ -91,6 +92,22 @@ func (m *Model) searchKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.findNext(s.in.String(), s.from)
 	}
 	return nil
+}
+
+// searchPaste takes pasted text into the query.
+func (m *Model) searchPaste(text string) {
+	s := m.search
+	s.in.insert(text)
+	m.findNext(s.in.String(), s.from)
+}
+
+// endSearch ends a search as enter does, keeping the cursor: a click, which
+// may move to the other pane or into a directory, ends it.
+func (m *Model) endSearch() {
+	if m.search != nil {
+		m.lastQuery = m.search.in.String()
+		m.search = nil
+	}
 }
 
 // isText says the key types a character, which goes to the query even

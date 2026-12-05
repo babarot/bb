@@ -4,6 +4,9 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/babarot/bb/internal/engine"
 	"github.com/babarot/bb/internal/migemo"
 )
 
@@ -53,17 +56,17 @@ func TestSearch(t *testing.T) {
 func TestSearchMigemo(t *testing.T) {
 	m, _ := loaded(t, func(s *Settings) {
 		s.Migemo = func() (*migemo.Dict, error) {
-			return migemo.Load(strings.NewReader("ふぉと\tphoto\n"))
+			return migemo.Load(strings.NewReader("ぎじゅつ\tがぎ\n"))
 		}
 	})
 	run(m, m.loadMigemo())
 	if m.dict == nil {
 		t.Fatal("not loaded")
 	}
-	// ふぉと is read photo in the dictionary: foto is in no name.
-	press(m, "/", "f", "o", "t", "o")
-	if got := cursorName(m, 0); got != "photo.heic" {
-		t.Errorf("foto: %q", got)
+	// がぎ is read ぎじゅつ in this dictionary, which is in no name.
+	press(m, "/", "g", "i", "j", "u", "t", "u")
+	if got := cursorName(m, 0); !strings.HasSuffix(got, ".txt") || strings.HasPrefix(got, "red") {
+		t.Errorf("gijutu: %q", got)
 	}
 	if s := plainLines(m)[m.height-1]; !strings.Contains(s, "(migemo)") {
 		t.Errorf("status: %q", s)
@@ -74,4 +77,40 @@ func TestSearchGolden(t *testing.T) {
 	m, _ := loaded(t)
 	press(m, "/", "r", "e")
 	golden(t, "search-dark", m)
+}
+
+// A job's question waits for a search being typed: a key typed in it
+// must not answer the question.
+func TestSearchHoldsQuestions(t *testing.T) {
+	m, f := loaded(t)
+	keys(m, "/")
+	q := &engine.Question{Src: "/a/x.txt", Dst: "/b/x.txt"}
+	jobEvent(m, engine.Job{ID: 7, Spec: engine.JobSpec{Kind: engine.JobCopy, Sources: []string{"/a/x.txt"}, Dest: "/b"}, State: engine.JobAsking, Question: q})
+	keys(m, "o")
+	if m.pop != nil || len(f.answers) != 0 || m.search.in.String() != "o" {
+		t.Fatalf("the question took the key: answers %v, query %q", f.answers, m.search.in.String())
+	}
+	keys(m, "enter")
+	if _, ok := m.pop.(*conflictPopup); !ok {
+		t.Error("the question was not asked after the search")
+	}
+}
+
+// A click ends a search where it is; pasted text goes into the query.
+func TestSearchClickAndPaste(t *testing.T) {
+	m, _ := loaded(t)
+	press(m, "/")
+	m.Update(tea.PasteMsg{Content: "READ"})
+	if got := cursorName(m, 0); got != "README.md" || m.search.in.String() != "READ" {
+		t.Fatalf("paste: %q, query %q", got, m.search.in.String())
+	}
+	m.render()
+	click(m, m.width-10, 5) // the right pane
+	if m.search != nil || cursorName(m, 0) != "README.md" {
+		t.Errorf("the click did not end the search")
+	}
+	press(m, "tab", "n")
+	if got := cursorName(m, 0); got != "README.md" {
+		t.Errorf("n after the click: %q", got)
+	}
 }

@@ -250,6 +250,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		cmd := m.key(msg)
 		return tea.Batch(cmd, m.tick())
 	case tea.PasteMsg:
+		if m.pop == nil && m.search != nil {
+			m.searchPaste(msg.Content)
+		}
 		if m.pop != nil {
 			if sp := m.pop.spec(m); sp.text != nil {
 				sp.text.insert(msg.Content)

@@ -262,7 +262,9 @@ func jobError(f engine.Failure) string {
 // open: a question waits while the user is in another popup, so that a
 // key meant for it does not answer the question.
 func (m *Model) askNext() {
-	if m.pop != nil {
+	// A question waits for what is being typed, a popup's or a search's:
+	// a key meant for it would answer the question.
+	if m.pop != nil || m.search != nil {
 		return
 	}
 	for _, id := range m.jobOrder {

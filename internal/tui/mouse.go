@@ -76,6 +76,7 @@ func (m *Model) hit(x, y int) (id string, lx, ly int) {
 // click handles a left click. With a popup open, a click outside it closes
 // it, as esc does, and reaches nothing behind it.
 func (m *Model) click(x, y int) tea.Cmd {
+	m.endSearch()
 	id, lx, ly := m.hit(x, y)
 	if m.pop != nil {
 		if id != layerPopup {
