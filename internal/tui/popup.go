@@ -311,7 +311,7 @@ func (m *Model) drawPopup() popupBox {
 	return box
 }
 
-// popupFoot is the keys of the popup, for the bottom edge of its box.
+// popupFoot is the keys of the popup, for the last line inside its box.
 func (m *Model) popupFoot(sp popupSpec) string {
 	var hs []string
 	accept := keymap.Action("choose")
