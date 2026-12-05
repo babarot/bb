@@ -42,10 +42,14 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 		}
 	case tea.MouseMotionMsg:
 		if m.drag != nil {
-			m.drag(mo.Y)
+			m.drag(mo.X, mo.Y)
 		}
 	case tea.MouseReleaseMsg:
 		m.drag = nil
+		if m.resized {
+			m.resized = false
+			return m.saveLayout()
+		}
 	case tea.MouseWheelMsg:
 		switch mo.Button {
 		case tea.MouseWheelUp:
@@ -85,6 +89,9 @@ func (m *Model) click(x, y int) tea.Cmd {
 		}
 		return m.popupClick(lx, ly)
 	}
+	if m.grabBorder(x, y) {
+		return nil
+	}
 	switch id {
 	case layerViewer, layerPreview:
 		// The scrollbar is the last column inside the frame.
@@ -116,7 +123,7 @@ func (m *Model) paneClick(i, x, y int) tea.Cmd {
 	if y < 2 || y >= 2+room {
 		return nil
 	}
-	w := m.width / 2
+	w := m.leftWidth()
 	if i == 1 {
 		w = m.width - w
 	}
@@ -169,7 +176,7 @@ func (m *Model) scrollbarClick(s scroller, r, y int) {
 			s.set((t*(s.total-s.room) + span/2) / span)
 		}
 		at(r - 1)
-		m.drag = func(to int) { at(r - 1 + to - y) }
+		m.drag = func(_, to int) { at(r - 1 + to - y) }
 	}
 }
 

@@ -60,7 +60,7 @@ func (m *Model) frame() (string, *tea.Cursor) {
 	if m.height == 1 {
 		bodyH = 0
 	}
-	lw := m.width / 2
+	lw := m.leftWidth()
 	px, py, pw, ph := m.previewBox()
 	paneH := m.paneHeight()
 	if bodyH > 0 {

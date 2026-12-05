@@ -22,6 +22,7 @@ import (
 	"github.com/babarot/bb/internal/engine"
 	"github.com/babarot/bb/internal/logging"
 	"github.com/babarot/bb/internal/migemo"
+	"github.com/babarot/bb/internal/store"
 	"github.com/babarot/bb/internal/tui"
 	"github.com/babarot/bb/internal/tui/keymap"
 )
@@ -127,7 +128,16 @@ func start(dir, cfgPath string, debug bool, stderr io.Writer) int {
 	}
 	eng := engine.New(afs, opt)
 	defer eng.Close()
+	layoutPath := store.LayoutPath()
+	layout, lerr := store.LoadLayout(layoutPath)
+	if lerr != nil {
+		log.Warn("the layout kept is not read; the default is used", logging.KeyErr, lerr.Error())
+	}
 	err = tui.Run(context.Background(), eng, km, log, tui.Settings{
+		Layout: tui.Layout{Left: layout.Left, Split: layout.Split},
+		SaveLayout: func(l tui.Layout) error {
+			return store.SaveLayout(layoutPath, store.Layout{Left: l.Left, Split: l.Split})
+		},
 		ThemeDark: cfg.Theme.Dark, ThemeLight: cfg.Theme.Light,
 		Dir: dir, Home: home, Trash: cfg.Trash.Command, Records: recs, Run: run,
 		PreviewSplit: cfg.Preview.Position == "split",

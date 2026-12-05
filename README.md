@@ -4,6 +4,8 @@ A two-pane file manager for the terminal: copy and move between two panes with o
 
 bb is at an early stage. It shows two panes you move in and between with the keys or the mouse. `c` copies and `m` moves the marked files (`space`), or the one under the cursor, to the other pane; `d` sends them to the trash with the command of the config file, and `D` deletes them for good once you say yes. `r` renames, `K` makes a directory, and `J` lists the jobs. `?` lists the keys, and `ctrl+p` runs any action by its name.
 
+The border between the panes, and the top of a preview below them, can be dragged with the mouse; bb keeps where they were in `$XDG_STATE_HOME/bb/layout.json` for the next run.
+
 `v` shows the file under the cursor in place of the other pane, or below both panes with `position = "split"` under `[preview]`: text highlighted, a binary file as hex, and an image drawn by the terminal where it speaks the kitty graphics protocol (kitty, Ghostty), in half blocks elsewhere. `enter` on a file opens it in the viewer, which the movement keys scroll and `esc` closes.
 
 `/` searches the names in the pane as you type, and `n` goes to the next match. With `migemo_dict` under `[search]` set to C/Migemo's dictionary (`share/migemo/utf-8/migemo-dict` of the cmigemo package), romaji finds Japanese names too: `kanji` finds 漢字.

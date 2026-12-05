@@ -74,6 +74,10 @@ type Settings struct {
 	// PreviewSplit puts the preview below both panes ([preview] position
 	// "split"), instead of in place of the other pane.
 	PreviewSplit bool
+	// Layout is where the screen was split when bb last ran.
+	Layout Layout
+	// SaveLayout keeps the layout for the next run; nil keeps nothing.
+	SaveLayout func(Layout) error
 	// Actions are the commands of the config file's [[actions]].
 	Actions []Action
 	// Editor is the editor and its arguments, before the paths.
@@ -133,8 +137,12 @@ type Model struct {
 	// under the pointer; drag follows the pointer while a scrollbar's
 	// thumb is held; last is the last click on a row, for a double click.
 	comp *lipgloss.Compositor
-	drag func(y int)
-	last lastClick
+	drag func(x, y int)
+	// left and split are the shares of the layout (Layout); resized says
+	// a drag changed them, to be saved when it ends.
+	left, split float64
+	resized     bool
+	last        lastClick
 
 	// jobs are the jobs started, by ID, as their last event said, and
 	// jobOrder their IDs in the order they started. retried are those
@@ -185,6 +193,7 @@ func New(eng Engine, km keymap.Map, log *slog.Logger, set Settings) *Model {
 		m.now = time.Now
 	}
 	m.panes = [2]*pane{newPane(leftView), newPane(rightView)}
+	m.left, m.split = set.Layout.Left, set.Layout.Split
 	m.popTop = -1
 	m.st = newStyles(m.palette())
 	m.gfx = func(seq string) tea.Cmd { return tea.Raw(seq) }

@@ -41,10 +41,6 @@ const (
 	viewerHead   = 8 << 20
 )
 
-// splitShare is the part of the body a "split" preview takes, in
-// percent.
-const splitShare = 45
-
 // shown is a file's head as a preview or the viewer shows it. Everything
 // that takes time (reading, decoding, highlighting) is done in the
 // command that reads it, never while drawing.
@@ -293,13 +289,14 @@ func (m *Model) previewBox() (x, y, w, h int) {
 		return 0, 0, 0, 0
 	}
 	if m.set.PreviewSplit {
-		ph := bodyH * splitShare / 100
+		ph := int(float64(bodyH)*m.splitShare() + 0.5)
+		ph = min(ph, bodyH-minPaneHeight)
 		if ph < 3 {
 			return 0, 0, 0, 0
 		}
 		return 0, 1 + bodyH - ph, m.width, ph
 	}
-	lw := m.width / 2
+	lw := m.leftWidth()
 	if m.active == 0 {
 		return lw, 1, m.width - lw, bodyH
 	}
