@@ -2,6 +2,7 @@ package fs
 
 import (
 	"slices"
+	"strings"
 
 	"golang.org/x/sys/unix"
 
@@ -55,17 +56,22 @@ func mounts() ([]model.Volume, error) {
 // into it.
 const dataVolume = "/System/Volumes/Data"
 
-// withDataAliases adds to mounts each one also as it is reached through
-// the data volume (/System/Volumes/Data/Volumes/share for /Volumes/share):
-// a path given that way would not be seen to enter the mount.
+// withDataAliases adds to mounts each one also as it is reached the other
+// way, through the data volume or not (/System/Volumes/Data/Volumes/share
+// for /Volumes/share, and back): a path given the other way would not be
+// seen to enter the mount.
 func withDataAliases(mounts []model.Volume) []model.Volume {
 	out := slices.Clone(mounts)
 	for _, m := range mounts {
-		if m.MountPoint == "/" || under(m.MountPoint, dataVolume) {
-			continue
-		}
 		alias := m
-		alias.MountPoint = dataVolume + m.MountPoint
+		switch {
+		case m.MountPoint == "/" || m.MountPoint == dataVolume:
+			continue
+		case under(m.MountPoint, dataVolume):
+			alias.MountPoint = strings.TrimPrefix(m.MountPoint, dataVolume)
+		default:
+			alias.MountPoint = dataVolume + m.MountPoint
+		}
 		out = append(out, alias)
 	}
 	return out
