@@ -183,7 +183,7 @@ func (m *Model) renamed(msg renamedMsg) {
 // renameError is why a rename failed, in a few words.
 func renameError(err error) string {
 	switch {
-	case errors.Is(err, policy.ErrExists):
+	case errors.Is(err, policy.ErrExists), errors.Is(err, policy.ErrSpelling):
 		return err.Error()
 	case errors.Is(err, errors.ErrUnsupported):
 		return "this volume cannot rename without the risk of replacing a file"

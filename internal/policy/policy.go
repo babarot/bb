@@ -9,21 +9,9 @@ import (
 	"path"
 	"strings"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/babarot/bb/internal/model"
-)
-
-// How is how a rename is done.
-type How int
-
-const (
-	// Exclusive renames only if nothing is at the destination, checked by
-	// the system in the same step.
-	Exclusive How = iota
-	// InPlace renames a file to itself under another spelling: its case or
-	// its Unicode form changed, on a volume that takes the two for one
-	// name. An exclusive rename would refuse it, as the destination is
-	// there: it is the source.
-	InPlace
 )
 
 // ErrExists is why a rename onto another file is refused: that file would
@@ -45,16 +33,32 @@ func CheckName(name string) error {
 	return nil
 }
 
-// Rename decides how the file src is renamed to where dst stands, from
-// what is at each.
-func Rename(src, dst model.Identity) (How, error) {
+// ErrSpelling is why a rename that changes only the case or the Unicode
+// form of a name is refused, on a volume whose exclusive rename takes the
+// new spelling for the file itself: renaming without that check could
+// replace a file.
+var ErrSpelling = errors.New("this volume cannot change only the case or form of a name")
+
+// Respelled reports whether to is from written another way: the same
+// name but for its case and its Unicode form, which a volume that ignores
+// them takes for one name.
+func Respelled(from, to string) bool {
+	return from != to && strings.EqualFold(norm.NFC.String(from), norm.NFC.String(to))
+}
+
+// Rename decides whether the file src, named from, may be renamed to the
+// name to, where dst stands. It is refused onto another file, a hard link
+// to src under another name among them. The rename itself is exclusive in
+// every case, so that a file put at the destination after this was looked
+// at is never replaced either.
+func Rename(from, to string, src, dst model.Identity) error {
 	switch {
 	case !src.Exists:
-		return 0, errors.New("the file is gone")
+		return errors.New("the file is gone")
 	case !dst.Exists:
-		return Exclusive, nil
-	case src.Same(dst):
-		return InPlace, nil
+		return nil
+	case src.Same(dst) && Respelled(from, to):
+		return nil
 	}
-	return 0, ErrExists
+	return ErrExists
 }

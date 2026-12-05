@@ -231,7 +231,8 @@ func TestRenameExclusive(t *testing.T) {
 	if ida.Exists || !idc.Exists || idc.Kind != model.KindFile {
 		t.Errorf("after the rename: a %+v, c %+v", ida, idc)
 	}
-	if err := (Disk{}).Rename(c, filepath.Join(dir, "C")); err != nil {
+	// A volume that ignores case takes a change of case alone.
+	if err := (Disk{}).RenameExclusive(c, filepath.Join(dir, "C")); err != nil && !errors.Is(err, iofs.ErrExist) {
 		t.Fatal(err)
 	}
 }

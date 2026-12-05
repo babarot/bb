@@ -2,7 +2,7 @@
 
 A two-pane file manager for the terminal: copy and move between two panes with one key, on local disks and on mounted volumes such as SMB shares.
 
-bb is at an early stage. It starts, shows an empty screen, and quits with `q`.
+bb is at an early stage. It shows two panes you move in and between with the keys or the mouse, and renames a file with `r`; copying, moving and deleting come next. `?` lists the keys, and `ctrl+p` runs any action by its name.
 
 ## Build
 

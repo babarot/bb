@@ -14,21 +14,23 @@ func TestRename(t *testing.T) {
 	none := model.Identity{}
 	for _, tt := range []struct {
 		name     string
+		from, to string
 		src, dst model.Identity
-		how      How
 		err      error
 	}{
-		{"to a free name", file(1, 10), none, Exclusive, nil},
-		{"to itself in another case", file(1, 10), file(1, 10), InPlace, nil},
-		{"onto another file", file(1, 10), file(1, 11), 0, ErrExists},
-		{"onto the same inode on another device", file(1, 10), file(2, 10), 0, ErrExists},
+		{"to a free name", "a", "b", file(1, 10), none, nil},
+		{"to itself in another case", "a", "A", file(1, 10), file(1, 10), nil},
+		{"to itself in NFC", "\u304b\u3099", "\u304c", file(1, 10), file(1, 10), nil},
+		{"onto another file", "a", "b", file(1, 10), file(1, 11), ErrExists},
+		{"onto a hard link of it", "a", "h", file(1, 10), file(1, 10), ErrExists},
+		{"onto another file in another case", "a", "A", file(1, 10), file(1, 11), ErrExists},
+		{"onto the same inode on another device", "a", "A", file(1, 10), file(2, 10), ErrExists},
 	} {
-		how, err := Rename(tt.src, tt.dst)
-		if how != tt.how || !errors.Is(err, tt.err) {
-			t.Errorf("%s: Rename = %v, %v; want %v, %v", tt.name, how, err, tt.how, tt.err)
+		if err := Rename(tt.from, tt.to, tt.src, tt.dst); !errors.Is(err, tt.err) {
+			t.Errorf("%s: Rename = %v, want %v", tt.name, err, tt.err)
 		}
 	}
-	if _, err := Rename(none, none); err == nil {
+	if err := Rename("a", "b", none, none); err == nil {
 		t.Error("a source that is gone was renamed")
 	}
 }

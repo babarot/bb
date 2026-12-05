@@ -45,10 +45,3 @@ func (Disk) RenameExclusive(from, to string) error {
 	}
 	return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
 }
-
-// Rename renames from to to, replacing what is at to. bb uses it only
-// where to is from itself under another spelling (its case or its Unicode
-// form changed), which an exclusive rename refuses as there.
-func (Disk) Rename(from, to string) error {
-	return os.Rename(from, to)
-}

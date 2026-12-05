@@ -45,9 +45,8 @@ type FS interface {
 	// Identify says what is at path, without following a link.
 	Identify(path string) (model.Identity, error)
 	// RenameExclusive renames only when nothing is at to, checked in the
-	// same step; Rename replaces what is there.
+	// same step.
 	RenameExclusive(from, to string) error
-	Rename(from, to string) error
 }
 
 // View is a place on screen that shows a directory, numbered by the
@@ -547,8 +546,9 @@ func (e *Engine) watch(v View, gen uint64, path string, entries int) {
 	}
 }
 
-// Rename renames the entry from in dir to to, as policy decides: never onto
-// another file. It logs the rename with its paths, and reads dir again for
+// Rename renames the entry from in dir to to, as policy decides, and
+// always exclusively: never onto another file, even one put there while
+// it runs. It logs the rename with its paths, and reads dir again for
 // the views that show it. It runs on the caller's goroutine, which the
 // screen keeps apart from its own.
 func (e *Engine) Rename(dir, from, to string) error {
@@ -583,17 +583,17 @@ func (e *Engine) rename(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	how, err := policy.Rename(sid, did)
-	if err != nil {
-		return fmt.Errorf("%s: %w", filepath.Base(dst), err)
-	}
-	if how == policy.InPlace {
-		return e.fs.Rename(src, dst)
+	from, to := filepath.Base(src), filepath.Base(dst)
+	if err := policy.Rename(from, to, sid, did); err != nil {
+		return fmt.Errorf("%s: %w", to, err)
 	}
 	err = e.fs.RenameExclusive(src, dst)
-	if errors.Is(err, fs.ErrExist) {
+	switch {
+	case errors.Is(err, fs.ErrExist) && policy.Respelled(from, to) && did.Exists:
+		return policy.ErrSpelling
+	case errors.Is(err, fs.ErrExist):
 		// Made there since it was looked at.
-		return fmt.Errorf("%s: %w", filepath.Base(dst), policy.ErrExists)
+		return fmt.Errorf("%s: %w", to, policy.ErrExists)
 	}
 	return err
 }

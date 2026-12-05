@@ -46,6 +46,9 @@ type fakeFS struct {
 	// noExclusive makes RenameExclusive unsupported, as on a volume
 	// without it. Names are found without regard to case, as on APFS.
 	noExclusive bool
+	// caseExclusive makes RenameExclusive refuse a change of case alone,
+	// as a volume might whose exclusive rename sees the file itself there.
+	caseExclusive bool
 }
 
 func newFakeFS() *fakeFS {
@@ -199,15 +202,13 @@ func (f *fakeFS) RenameExclusive(from, to string) error {
 	if f.noExclusive {
 		return errors.ErrUnsupported
 	}
-	if _, j := f.find(to); j >= 0 {
+	// As on APFS, the file itself under another case is not in the way.
+	if _, j := f.find(to); j >= 0 && !strings.EqualFold(from, to) {
 		return fs.ErrExist
 	}
-	return f.renameLocked(from, to)
-}
-
-func (f *fakeFS) Rename(from, to string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	if f.caseExclusive && strings.EqualFold(from, to) {
+		return fs.ErrExist
+	}
 	return f.renameLocked(from, to)
 }
 
@@ -559,10 +560,43 @@ func TestRename(t *testing.T) {
 		}
 	}
 	f.mu.Lock()
+	f.caseExclusive = true
+	f.mu.Unlock()
+	if err := e.Rename("/a", "z", "Z"); !errors.Is(err, policy.ErrSpelling) {
+		t.Errorf("a change of case refused by the volume: %v", err)
+	}
+	f.mu.Lock()
 	f.noExclusive = true
 	f.mu.Unlock()
 	if err := e.Rename("/a", "z", "w"); !errors.Is(err, errors.ErrUnsupported) {
 		t.Errorf("without an exclusive rename: %v", err)
+	}
+}
+
+// On a real disk, a rename onto a hard link of the file is refused and
+// both names stay; a change of case alone goes through where the volume
+// takes it.
+func TestRenameOnDisk(t *testing.T) {
+	dir := t.TempDir()
+	a, h := filepath.Join(dir, "a"), filepath.Join(dir, "h")
+	if err := os.WriteFile(a, []byte("a"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(a, h); err != nil {
+		t.Fatal(err)
+	}
+	e, _ := start(t, bbfs.Disk{})
+	if err := e.Rename(dir, "a", "h"); !errors.Is(err, policy.ErrExists) {
+		t.Errorf("onto a hard link: %v", err)
+	}
+	for _, p := range []string{a, h} {
+		if _, err := os.Lstat(p); err != nil {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	err := e.Rename(dir, "a", "A")
+	if err != nil && !errors.Is(err, policy.ErrSpelling) && !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf("a change of case: %v", err)
 	}
 }
 
