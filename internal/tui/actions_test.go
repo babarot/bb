@@ -204,3 +204,12 @@ func TestOpenManyAndMarks(t *testing.T) {
 		t.Error("the marks stay after opening")
 	}
 }
+
+// With no editor set, edit runs nothing: the file would be the program.
+func TestEditWithNoEditor(t *testing.T) {
+	m, _ := loaded(t)
+	onto(t, m, "build.sh")
+	if cmd := m.key(keyOf("e")); cmd != nil || !strings.Contains(screen(m), "no editor is set") {
+		t.Errorf("cmd %v:\n%s", cmd, screen(m))
+	}
+}

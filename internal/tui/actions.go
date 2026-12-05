@@ -190,6 +190,11 @@ func (m *Model) fileTargets(p *pane, what string) (paths, shown []string, ok boo
 // edit opens the targets of p in the editor, which has the terminal until
 // it ends.
 func (m *Model) edit(p *pane) tea.Cmd {
+	if len(m.set.Editor) == 0 {
+		// The files would be run as the program.
+		m.line.Refuse(m.now(), "edit: no editor is set")
+		return nil
+	}
 	paths, _, ok := m.fileTargets(p, "edit")
 	if !ok {
 		return nil
