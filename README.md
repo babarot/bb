@@ -2,6 +2,8 @@
 
 A two-pane file manager for the terminal: copy and move between two panes with one key, on local disks and on mounted volumes such as SMB shares.
 
+![bb copying two files between the panes, with a preview of a picture](docs/demo.gif)
+
 bb is at an early stage. It shows two panes you move in and between with the keys or the mouse. `c` copies and `m` moves the marked files (`space`), or the one under the cursor, to the other pane; `d` sends them to the trash with the command of the config file, and `D` deletes them for good once you say yes. `r` renames, `K` makes a directory, and `J` lists the jobs. `?` lists the keys, and `ctrl+p` runs any action by its name.
 
 The border between the panes, and the top of a preview below them, can be dragged with the mouse; bb keeps where they were in `$XDG_STATE_HOME/bb/layout.json` for the next run.
@@ -30,3 +32,5 @@ bb reads `~/.config/bb/config.toml` and stops with the place of any mistake in i
 ## Development
 
 The tasks are in `mise.toml`: `mise run test`, `mise run lint`, `mise run vuln`. The layers of the code are in [docs/architecture.md](docs/architecture.md).
+
+The recording above is made with [VHS](https://github.com/charmbracelet/vhs): `vhs demo/demo.tape` runs bb from `demo/` on a made-up home directory, written to a temporary directory with fixed contents and times and removed on quit, and writes `docs/demo.gif`.

@@ -42,6 +42,8 @@ var layers = []layer{
 	{"internal/tui", 4, []string{"internal/command", "internal/engine", "internal/logging", "internal/migemo", "internal/model", "internal/name", "internal/policy", "internal/preview", "internal/theme", "internal/tui/keymap", "internal/tui/statusline"}, []string{"charm.land/bubbletea/v2", "charm.land/lipgloss/v2", "github.com/charmbracelet/ultraviolet", "github.com/charmbracelet/x/ansi"}, "The screen: the two panes, the log area, the status line, the popups and the mouse"},
 	{"internal/app", 5, []string{"internal/archive", "internal/command", "internal/config", "internal/engine", "internal/fs", "internal/logging", "internal/migemo", "internal/model", "internal/store", "internal/tui", "internal/tui/keymap"}, nil, "Putting it together: flags, the config file, the log, the keymap, the engine, and starting the screen"},
 	{"", 6, []string{"internal/app"}, nil, "Calls app.Run"},
+	{"demo/internal/recording", 4, []string{"internal/fs", "internal/model"}, nil, "What the demo runs on: a made-up home directory with fixed contents and times, shown at /home/demo"},
+	{"demo", 6, []string{"demo/internal/recording", "internal/engine", "internal/logging", "internal/tui", "internal/tui/keymap"}, nil, "Runs the real screen and engine on the made-up home directory, for recording the README with VHS"},
 }
 
 // layer is a package's place: its layer, the packages of this module

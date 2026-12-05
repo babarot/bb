@@ -26,6 +26,8 @@ bb is split into layers. A package imports only packages of lower layers, and on
 | 4 | `internal/tui` | The screen: the two panes, the log area, the status line, the popups and the mouse | `internal/command`, `internal/engine`, `internal/logging`, `internal/migemo`, `internal/model`, `internal/name`, `internal/policy`, `internal/preview`, `internal/theme`, `internal/tui/keymap`, `internal/tui/statusline` | `charm.land/bubbletea/v2`, `charm.land/lipgloss/v2`, `github.com/charmbracelet/ultraviolet`, `github.com/charmbracelet/x/ansi` |
 | 5 | `internal/app` | Putting it together: flags, the config file, the log, the keymap, the engine, and starting the screen | `internal/archive`, `internal/command`, `internal/config`, `internal/engine`, `internal/fs`, `internal/logging`, `internal/migemo`, `internal/model`, `internal/store`, `internal/tui`, `internal/tui/keymap` | - |
 | 6 | `main` | Calls app.Run | `internal/app` | - |
+| 4 | `demo/internal/recording` | What the demo runs on: a made-up home directory with fixed contents and times, shown at /home/demo | `internal/fs`, `internal/model` | - |
+| 6 | `demo` | Runs the real screen and engine on the made-up home directory, for recording the README with VHS | `demo/internal/recording`, `internal/engine`, `internal/logging`, `internal/tui`, `internal/tui/keymap` | - |
 
 Standard library packages that reach outside the process:
 
