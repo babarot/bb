@@ -211,9 +211,20 @@ func (m *Model) wheel(x, y, d int) {
 	}
 	for i, pid := range layerPanes {
 		if id == pid {
+			// The wheel scrolls the list; where it cannot (all of it
+			// shows, or its end is reached), it moves the cursor a row,
+			// so that the wheel always does something.
 			p := m.panes[i]
 			s := m.paneScroller(p, m.listRoom())
+			before := p.top
 			s.set(s.first + d)
+			if p.top == before {
+				if d > 0 {
+					p.moveTo(p.cursor + 1)
+				} else {
+					p.moveTo(p.cursor - 1)
+				}
+			}
 		}
 	}
 }

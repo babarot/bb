@@ -531,3 +531,40 @@ func TestRenameWithTheCursorNotMoved(t *testing.T) {
 		t.Errorf("the cursor is on %q", got)
 	}
 }
+
+// Where the list cannot scroll, all of it showing or its end reached, the
+// wheel moves the cursor a row instead.
+func TestWheelMovesTheCursorWhereItCannotScroll(t *testing.T) {
+	m, _ := loaded(t)
+	m.render()
+	_, y := find(t, m, "docs/")
+	wheel := func(b tea.MouseButton) { m.mouse(tea.MouseWheelMsg{X: 10, Y: y, Button: b}) }
+	wheel(tea.MouseWheelDown)
+	wheel(tea.MouseWheelDown)
+	if got := cursorName(m, 0); got != "bin" || m.panes[0].top != 0 {
+		t.Errorf("down twice over a list that fits: on %q, top %d", got, m.panes[0].top)
+	}
+	wheel(tea.MouseWheelUp)
+	wheel(tea.MouseWheelUp)
+	wheel(tea.MouseWheelUp)
+	if p := m.panes[0]; p.cursor != -1 {
+		t.Errorf("up past the first entry: row %d", p.cursor)
+	}
+
+	// At the end of a long list, the cursor goes on to the last row.
+	m, f := start(t, keymap0(), 80, 16)
+	var es []model.Entry
+	for i := range 40 {
+		es = append(es, file(fmt.Sprintf("file-%02d", i), 1))
+	}
+	result(m, f, leftView, es...)
+	result(m, f, rightView, es...)
+	m.render()
+	_, y = find(t, m, "file-03")
+	for range 40 {
+		wheel(tea.MouseWheelDown)
+	}
+	if got := cursorName(m, 0); got != "file-39" {
+		t.Errorf("wheeled to the end: on %q", got)
+	}
+}
