@@ -76,8 +76,11 @@ type pane struct {
 	// run is the run's ID: the files this run is writing are not shown.
 	run string
 	// fresh are the names that came or changed in a listing after the
-	// first of this open, and until when each stands out.
-	fresh map[string]time.Time
+	// first of this open, and until when each stands out. listed is true
+	// once a listing came that later ones are compared with: not after a
+	// failed read, whose empty list is no listing.
+	fresh  map[string]time.Time
+	listed bool
 }
 
 // freshFor is how long a row that came or changed stands out.
@@ -209,7 +212,7 @@ func (p *pane) open(eng Engine, dir, back, from string) {
 	p.cursor, p.cursorName, p.touched, p.top = 0, "", false, 0
 	p.marks = map[string]bool{}
 	p.renaming = map[uint64]bool{}
-	p.fresh = map[string]time.Time{}
+	p.fresh, p.listed = map[string]time.Time{}, false
 	p.back, p.from = back, from
 }
 
@@ -231,7 +234,7 @@ func (p *pane) apply(ev engine.Event, now time.Time) (ok bool, failed error) {
 		}
 		p.partial = false
 		p.err = ev.Err
-		p.list, p.gone = nil, nil
+		p.list, p.gone, p.listed = nil, nil, false
 		p.cursor, p.cursorName = p.low(), ""
 		return true, nil
 	}
@@ -239,7 +242,7 @@ func (p *pane) apply(ev engine.Event, now time.Time) (ok bool, failed error) {
 	// Rows stand out when they come or change after the first listing
 	// of this open; the listing that fills in names sent first is part of
 	// the first.
-	settled := !first && !p.partial
+	settled := p.listed && !p.partial
 	p.partial = ev.Listing.Partial
 	if !p.partial {
 		p.from = ""
@@ -259,6 +262,7 @@ func (p *pane) apply(ev engine.Event, now time.Time) (ok bool, failed error) {
 	if settled {
 		p.markFresh(prev, now)
 	}
+	p.listed = true
 	switch {
 	case first:
 		// The first entry, or the one just left when going up; the parent

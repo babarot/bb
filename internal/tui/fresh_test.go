@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"os"
 	"testing"
 	"time"
 
@@ -38,6 +39,14 @@ func TestFreshRows(t *testing.T) {
 	at = at.Add(freshFor)
 	if p.isFresh("new.txt", at) {
 		t.Error("new.txt still stands out")
+	}
+
+	// A listing after a failed read is compared with nothing.
+	m.panes[1].fresh = nil
+	failure(m, f, rightView, os.ErrPermission)
+	result(m, f, rightView, fixture()...)
+	if len(m.panes[1].fresh) != 0 {
+		t.Errorf("the listing after a failed read stands out: %v", m.panes[1].fresh)
 	}
 
 	// Names first, then the whole listing: part of the first.
