@@ -88,6 +88,9 @@ type Options struct {
 	// Ticker is the clock of the polls; real time when nil. Tests give one
 	// they tick by hand.
 	Ticker Ticker
+	// polled, when set, is called after each tick's reads are scheduled,
+	// so that a test knows Idle will wait for them.
+	polled func()
 }
 
 // Engine reads directories for views. Its methods may be called from any
@@ -173,7 +176,7 @@ func New(fsys FS, opt Options) *Engine {
 	localTick, stopLocal := ticker(pollLocal)
 	networkTick, stopNetwork := ticker(pollNetwork)
 	e.stops = []func(){stopLocal, stopNetwork}
-	go e.poll(localTick, networkTick)
+	go e.poll(localTick, networkTick, opt.polled)
 	return e
 }
 
@@ -191,8 +194,11 @@ func (e *Engine) Close() {
 func (e *Engine) Events() <-chan Event { return e.events.out }
 
 // Open shows the directory at path in v, and returns the generation its
-// results will carry. A read still running for v is canceled, and its
-// result is never sent. The first result of an open is always sent.
+// results will carry. The first result of an open is always sent. A read
+// still running for v is canceled and left behind: the new read starts at
+// once, without waiting for it, since a read stuck in a system call on a
+// network volume does not end when canceled. The read left behind is
+// never sent.
 func (e *Engine) Open(v View, path string) uint64 {
 	path = filepath.Clean(path)
 	e.mu.Lock()
@@ -207,9 +213,7 @@ func (e *Engine) Open(v View, path string) uint64 {
 	vw.path = path
 	vw.vol = nil
 	vw.last, vw.lastErr, vw.sent = nil, "", false
-	if vw.cancel != nil {
-		vw.cancel()
-	}
+	e.detach(vw)
 	e.schedule(v, vw, prioUser)
 	return vw.gen
 }
@@ -231,9 +235,7 @@ func (e *Engine) Forget(v View) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if vw := e.views[v]; vw != nil {
-		if vw.cancel != nil {
-			vw.cancel()
-		}
+		e.detach(vw)
 		delete(e.views, v)
 	}
 }
@@ -280,8 +282,8 @@ func (e *Engine) release(dir string) {
 }
 
 // Idle waits until no read is queued or running, or ctx ends. The events
-// of the reads it waited for are in the channel by then. Tests wait with
-// it instead of sleeping.
+// of the reads it waited for are in the channel by then. A read left
+// behind counts until it ends. Tests wait with it instead of sleeping.
 func (e *Engine) Idle(ctx context.Context) error {
 	for {
 		e.mu.Lock()
@@ -299,6 +301,17 @@ func (e *Engine) Idle(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
+}
+
+// detach cancels the read running for vw and leaves it behind: its
+// result is not vw's anymore, and a read for vw can start at once. e.mu is
+// held.
+func (e *Engine) detach(vw *view) {
+	if vw.cancel != nil {
+		vw.cancel()
+	}
+	vw.running, vw.again, vw.cancel = false, false, nil
+	vw.reading = 0
 }
 
 // schedule starts a read for v, or asks for one more after the one
@@ -371,7 +384,8 @@ func (e *Engine) finish(v View, id, gen uint64, path string, vol *model.Volume, 
 	defer e.ended()
 	vw := e.views[v]
 	if vw == nil || vw.reading != id {
-		// The view was forgotten while the read ran.
+		// The read was left behind: the view was forgotten or opened
+		// another directory while it ran.
 		return
 	}
 	if vw.gen == gen && e.ctx.Err() == nil {
@@ -387,7 +401,9 @@ func (e *Engine) finish(v View, id, gen uint64, path string, vol *model.Volume, 
 		if err != nil {
 			vw.last, vw.lastErr = nil, err.Error()
 		} else {
-			vw.last, vw.lastErr = entries, ""
+			// A copy: the screen has the entries sent, and must not be able
+			// to change what the next read is compared with.
+			vw.last, vw.lastErr = slices.Clone(entries), ""
 		}
 	}
 	vw.running = false
@@ -422,7 +438,7 @@ func sameEntry(a, b model.Entry) bool {
 // poll reads the directories on screen again at each tick of their kind of
 // volume. A view whose read is still running is skipped, and one whose
 // volume is not known yet waits for its first read.
-func (e *Engine) poll(localTick, networkTick <-chan time.Time) {
+func (e *Engine) poll(localTick, networkTick <-chan time.Time, polled func()) {
 	for {
 		var network bool
 		select {
@@ -440,6 +456,9 @@ func (e *Engine) poll(localTick, networkTick <-chan time.Time) {
 			e.schedule(v, vw, prioPoll)
 		}
 		e.mu.Unlock()
+		if polled != nil {
+			polled()
+		}
 	}
 }
 

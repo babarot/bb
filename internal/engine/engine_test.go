@@ -30,13 +30,16 @@ type fakeFS struct {
 	most    map[bool]int
 	// started is told the path of every read that enters ReadDir.
 	started chan string
+	// stuck are paths whose reads wait for their gate even when canceled,
+	// as a system call on a network volume that does not answer.
+	stuck map[string]bool
 }
 
 func newFakeFS() *fakeFS {
 	return &fakeFS{
 		dirs: map[string][]model.Entry{}, errs: map[string]error{}, network: map[string]bool{},
 		gates: map[string]chan struct{}{}, reads: map[string]int{}, running: map[bool]int{}, most: map[bool]int{},
-		started: make(chan string, 100),
+		started: make(chan string, 100), stuck: map[string]bool{},
 	}
 }
 
@@ -67,6 +70,7 @@ func (f *fakeFS) ReadDir(ctx context.Context, path string) ([]model.Entry, error
 	f.running[net]++
 	f.most[net] = max(f.most[net], f.running[net])
 	gate := f.gates[path]
+	stuck := f.stuck[path]
 	f.mu.Unlock()
 	f.started <- path
 	defer func() {
@@ -74,7 +78,9 @@ func (f *fakeFS) ReadDir(ctx context.Context, path string) ([]model.Entry, error
 		f.running[net]--
 		f.mu.Unlock()
 	}()
-	if gate != nil {
+	if gate != nil && stuck {
+		<-gate
+	} else if gate != nil {
 		select {
 		case <-gate:
 		case <-ctx.Done():
@@ -113,6 +119,8 @@ func (f *fakeFS) readsOf(path string) int {
 type manualTicker struct {
 	mu  sync.Mutex
 	chs map[time.Duration]chan time.Time
+	// polled is told when the engine has scheduled a tick's reads.
+	polled chan struct{}
 }
 
 func (m *manualTicker) ticker(d time.Duration) (<-chan time.Time, func()) {
@@ -136,12 +144,13 @@ func (m *manualTicker) tick(t *testing.T, d time.Duration) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the engine does not take the tick")
 	}
+	<-m.polled
 }
 
 func start(t *testing.T, fsys FS) (*Engine, *manualTicker) {
 	t.Helper()
-	clock := &manualTicker{}
-	e := New(fsys, Options{Ticker: clock.ticker})
+	clock := &manualTicker{polled: make(chan struct{})}
+	e := New(fsys, Options{Ticker: clock.ticker, polled: func() { clock.polled <- struct{}{} }})
 	t.Cleanup(e.Close)
 	return e, clock
 }
@@ -208,6 +217,41 @@ func TestALeftDirectoryIsNeverSent(t *testing.T) {
 	idle(t, e)
 	evs := drain(e)
 	if len(evs) != 1 || evs[0].Gen != gen || evs[0].Listing.Path != "/fast" {
+		t.Fatalf("events = %+v", evs)
+	}
+}
+
+// Opening another directory never waits for a read stuck in the system,
+// as one on a network volume that does not answer, and the stuck read's
+// result is never sent when it ends.
+func TestOpenDoesNotWaitForAStuckRead(t *testing.T) {
+	f := newFakeFS()
+	f.set("/nas", "remote")
+	f.network["/nas"] = true
+	f.stuck["/nas"] = true
+	f.set("/local", "here")
+	open := f.gate("/nas")
+	e, _ := start(t, f)
+	e.Open(1, "/nas")
+	<-f.started
+	gen := e.Open(1, "/local")
+	select {
+	case ev := <-e.Events():
+		if ev.Gen != gen || ev.Listing.Path != "/local" {
+			t.Fatalf("event = %+v", ev)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the new directory waited for the stuck read")
+	}
+	open()
+	idle(t, e)
+	if evs := drain(e); len(evs) != 0 {
+		t.Fatalf("the stuck read was sent: %+v", evs)
+	}
+	// The view goes on as usual after it.
+	e.Reload(1)
+	idle(t, e)
+	if evs := drain(e); len(evs) != 1 || evs[0].Listing.Path != "/local" {
 		t.Fatalf("events = %+v", evs)
 	}
 }
