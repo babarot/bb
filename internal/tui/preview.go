@@ -290,7 +290,10 @@ func (m *Model) previewBox() (x, y, w, h int) {
 	}
 	if m.set.PreviewSplit {
 		ph := int(float64(bodyH)*m.splitShare() + 0.5)
-		ph = min(ph, bodyH-minPaneHeight)
+		// The panes keep their least rows when there is room for both.
+		if bodyH-minPaneHeight >= 3 {
+			ph = min(ph, bodyH-minPaneHeight)
+		}
 		if ph < 3 {
 			return 0, 0, 0, 0
 		}
