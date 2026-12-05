@@ -317,7 +317,7 @@ func (m *Model) event(ev engine.Event) {
 		if p.view != ev.View {
 			continue
 		}
-		ok, failed := p.apply(ev)
+		ok, failed := p.apply(ev, m.now())
 		if ok && failed == nil {
 			m.sayLeft(p)
 		}
@@ -329,9 +329,16 @@ func (m *Model) event(ev engine.Event) {
 	}
 }
 
-// tick asks to be woken when the status line may change by time alone.
+// tick asks to be woken when the screen may change by time alone: the
+// status line, or a row that stops standing out.
 func (m *Model) tick() tea.Cmd {
-	due := m.line.Due(m.now())
+	now := m.now()
+	due := m.line.Due(now)
+	for _, p := range m.panes {
+		if until := p.freshUntil(now); !until.IsZero() && (due.IsZero() || until.Before(due)) {
+			due = until
+		}
+	}
 	if due.IsZero() || (!m.due.IsZero() && !due.Before(m.due)) {
 		return nil
 	}

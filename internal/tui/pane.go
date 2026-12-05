@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/babarot/bb/internal/engine"
 	"github.com/babarot/bb/internal/model"
@@ -74,6 +75,31 @@ type pane struct {
 	renaming map[uint64]bool
 	// run is the run's ID: the files this run is writing are not shown.
 	run string
+	// fresh are the names that came or changed in a listing after the
+	// first of this open, and until when each stands out.
+	fresh map[string]time.Time
+}
+
+// freshFor is how long a row that came or changed stands out.
+const freshFor = 3 * time.Second
+
+// isFresh says the row named n stands out at now.
+func (p *pane) isFresh(n string, now time.Time) bool { return p.fresh[n].After(now) }
+
+// freshUntil is the soonest a row stops standing out after now; zero when
+// none stands out.
+func (p *pane) freshUntil(now time.Time) time.Time {
+	var due time.Time
+	for n, until := range p.fresh {
+		if !until.After(now) {
+			delete(p.fresh, n)
+			continue
+		}
+		if due.IsZero() || until.Before(due) {
+			due = until
+		}
+	}
+	return due
 }
 
 func newPane(v engine.View) *pane {
@@ -183,13 +209,14 @@ func (p *pane) open(eng Engine, dir, back, from string) {
 	p.cursor, p.cursorName, p.touched, p.top = 0, "", false, 0
 	p.marks = map[string]bool{}
 	p.renaming = map[uint64]bool{}
+	p.fresh = map[string]time.Time{}
 	p.back, p.from = back, from
 }
 
 // apply takes a result of the engine for this pane. It reports false when
 // the result belongs to an open left since, and the error of a directory
 // that could not be entered, which the caller tells of and goes back from.
-func (p *pane) apply(ev engine.Event) (ok bool, failed error) {
+func (p *pane) apply(ev engine.Event, now time.Time) (ok bool, failed error) {
 	if ev.Gen != p.gen {
 		return false, nil
 	}
@@ -209,6 +236,10 @@ func (p *pane) apply(ev engine.Event) (ok bool, failed error) {
 		return true, nil
 	}
 	p.err = nil
+	// Rows stand out when they come or change after the first listing
+	// of this open; the listing that fills in names sent first is part of
+	// the first.
+	settled := !first && !p.partial
 	p.partial = ev.Listing.Partial
 	if !p.partial {
 		p.from = ""
@@ -224,6 +255,9 @@ func (p *pane) apply(ev engine.Event) (ok bool, failed error) {
 		if p.index(n) < 0 {
 			delete(p.marks, n)
 		}
+	}
+	if settled {
+		p.markFresh(prev, now)
 	}
 	switch {
 	case first:
@@ -297,6 +331,24 @@ func (p *pane) follow(prev []row) {
 	p.gone = &last
 	p.goneAt = min(p.cursor, len(p.list))
 	p.cursor = p.goneAt
+}
+
+// markFresh makes stand out the rows of list that prev did not have, or
+// had otherwise: another kind, size or time.
+func (p *pane) markFresh(prev []row, now time.Time) {
+	was := make(map[string]model.Entry, len(prev))
+	for _, r := range prev {
+		was[r.Name] = r.Entry
+	}
+	if p.fresh == nil {
+		p.fresh = map[string]time.Time{}
+	}
+	for _, r := range p.list {
+		o, ok := was[r.Name]
+		if !ok || o.Kind != r.Kind || o.Size != r.Size || !o.ModTime.Equal(r.ModTime) {
+			p.fresh[r.Name] = now.Add(freshFor)
+		}
+	}
 }
 
 // index is where the entry named n is in list, -1 when it is not there.

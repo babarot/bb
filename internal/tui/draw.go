@@ -339,6 +339,8 @@ func (m *Model) drawRow(p *pane, active bool, at int, c columns, w int) line {
 		bg = m.st.pick
 	case isCur && active:
 		bg = m.st.cursor
+	case !r.gone && p.isFresh(r.Name, m.now()):
+		bg = m.st.fresh
 	}
 	on := func(s lipgloss.Style) lipgloss.Style { return s.Background(bg.GetBackground()) }
 
@@ -771,6 +773,7 @@ type styles struct {
 	name, chipOn, chipOff          lipgloss.Style
 	border, focus, pathOn, pathOff lipgloss.Style
 	cursor, pick, pickSel, mark    lipgloss.Style
+	fresh                          lipgloss.Style
 	kindDir, kindLink, kindExec    lipgloss.Style
 	kindArchive, kindImage         lipgloss.Style
 	arrow, track, thumb            lipgloss.Style
@@ -808,6 +811,7 @@ func newStyles(p theme.Palette) styles {
 		cursor:      base.Background(c(p.Surface0)),
 		pick:        base.Background(c(p.Pick)),
 		pickSel:     base.Background(c(p.PickSel)),
+		fresh:       base.Background(c(p.Fresh)),
 		mark:        fg(p.Mauve),
 		kindDir:     fg(p.Blue),
 		kindLink:    fg(p.Mauve),

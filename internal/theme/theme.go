@@ -21,8 +21,8 @@ type Palette struct {
 	Blue, Mauve, Green, Yellow, Peach, Red, Teal string
 
 	// Pick is the background of a marked row, PickSel of a marked row
-	// under the cursor.
-	Pick, PickSel string
+	// under the cursor. Fresh is that of a row that just came or changed.
+	Pick, PickSel, Fresh string
 }
 
 // palettes are the schemes that can be chosen by name.
@@ -35,7 +35,7 @@ var palettes = map[string]Palette{
 		Overlay: "#8888a4", Subtext0: "#b0b8d1", Subtext1: "#d0d6e8", Text: "#e0e4f0",
 		Dim:  "#706f87",
 		Blue: "#96bfff", Mauve: "#d4b0ff", Green: "#b5f0b0", Yellow: "#ffe5a0", Peach: "#ffc49a", Red: "#f5a3b5", Teal: "#94e2d5",
-		Pick: "#3a3150", PickSel: "#4d4068",
+		Pick: "#3a3150", PickSel: "#4d4068", Fresh: "#2c3147",
 	},
 	// latte is Catppuccin Latte, for a light background.
 	"latte": {
@@ -43,7 +43,7 @@ var palettes = map[string]Palette{
 		Overlay: "#7c7f93", Subtext0: "#6c6f85", Subtext1: "#5c5f77", Text: "#4c4f69",
 		Dim:  "#9ca0b0",
 		Blue: "#1e66f5", Mauve: "#8839ef", Green: "#40a02b", Yellow: "#df8e1d", Peach: "#fe640b", Red: "#d20f39", Teal: "#179299",
-		Pick: "#e6dcf7", PickSel: "#d6c6f2",
+		Pick: "#e6dcf7", PickSel: "#d6c6f2", Fresh: "#dee6f5",
 	},
 }
 

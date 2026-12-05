@@ -1,0 +1,11 @@
+---
+name: "mini"
+license: "BSD 3-Clause"
+licenselink: "https://github.com/babarot/mini/blob/main/LICENSE"
+description: "A minimal blog, forked from dane/mini"
+homepage: "https://github.com/babarot/mini"
+min_version: "0.112.3"
+
+author:
+  name: "babarot"
+  homepage: "https://tellme.tokyo"
