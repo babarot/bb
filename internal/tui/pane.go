@@ -1,0 +1,255 @@
+package tui
+
+import (
+	"cmp"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/babarot/bb/internal/engine"
+	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/bb/internal/name"
+)
+
+// row is an entry as a pane shows it.
+type row struct {
+	model.Entry
+	// disp is the name to draw (see name.Display).
+	disp string
+	// gone marks an entry that left the directory while the cursor was on
+	// it: it stays, as it was last seen, until the cursor leaves it.
+	gone bool
+}
+
+// pane is one of the two panes: a directory, its rows, the cursor and the
+// marks.
+type pane struct {
+	view engine.View
+	// path is the directory shown, absolute and clean.
+	path string
+	// gen is the generation of the open of path; events of others are
+	// dropped.
+	gen uint64
+	// loaded is true once a result of gen came; err is its error.
+	loaded bool
+	err    error
+	vol    model.Volume
+	// list is the directory as last read, sorted; gone, when set, is
+	// shown at goneAt among them.
+	list   []row
+	gone   *row
+	goneAt int
+	// cursor is the index of the row under the cursor, and cursorName its
+	// name on the disk.
+	cursor     int
+	cursorName string
+	// touched is false until the user moves the cursor in this directory:
+	// until then the cursor keeps its row, not its name, so that rows
+	// coming in do not move it.
+	touched bool
+	// top is the first row drawn.
+	top int
+	// marks are the names marked.
+	marks map[string]bool
+	// back is the name the cursor goes to once the directory is read: the
+	// directory just left, when going up. from is the directory to go back
+	// to if the open fails; "" when there is none to go back to.
+	back string
+	from string
+}
+
+func newPane(v engine.View) *pane {
+	return &pane{view: v, marks: map[string]bool{}}
+}
+
+// rows are the rows shown, the gone one among them.
+func (p *pane) rows() []row {
+	if p.gone == nil {
+		return p.list
+	}
+	rs := make([]row, 0, len(p.list)+1)
+	rs = append(rs, p.list[:p.goneAt]...)
+	rs = append(rs, *p.gone)
+	return append(rs, p.list[p.goneAt:]...)
+}
+
+// current is the row under the cursor.
+func (p *pane) current() (row, bool) {
+	rs := p.rows()
+	if p.cursor < 0 || p.cursor >= len(rs) {
+		return row{}, false
+	}
+	return rs[p.cursor], true
+}
+
+// moveTo puts the cursor on row i of rows, as the user asked. Leaving the
+// gone row takes it away.
+func (p *pane) moveTo(i int) {
+	p.touched = true
+	n := len(p.rows())
+	if n == 0 {
+		p.cursor, p.cursorName = 0, ""
+		return
+	}
+	i = max(0, min(i, n-1))
+	if p.gone != nil && i != p.goneAt {
+		if i > p.goneAt {
+			i--
+		}
+		p.gone = nil
+	}
+	p.cursor = i
+	if r, ok := p.current(); ok {
+		p.cursorName = r.Name
+	}
+}
+
+// open starts showing dir: rows come with the engine's result. back is
+// the name to put the cursor on then, from the directory to go back to if
+// dir cannot be read.
+func (p *pane) open(eng Engine, dir, back, from string) {
+	p.path = filepath.Clean(dir)
+	p.gen = eng.Open(p.view, p.path)
+	p.loaded, p.err = false, nil
+	p.list, p.gone = nil, nil
+	p.cursor, p.cursorName, p.touched, p.top = 0, "", false, 0
+	p.marks = map[string]bool{}
+	p.back, p.from = back, from
+}
+
+// apply takes a result of the engine for this pane. It reports false when
+// the result belongs to an open left since, and the error of a directory
+// that could not be entered, which the caller tells of and goes back from.
+func (p *pane) apply(ev engine.Event) (ok bool, failed error) {
+	if ev.Gen != p.gen {
+		return false, nil
+	}
+	first := !p.loaded
+	p.loaded = true
+	p.vol = ev.Listing.Volume
+	if ev.Err != nil {
+		if first && p.from != "" {
+			return true, ev.Err
+		}
+		p.err = ev.Err
+		p.list, p.gone = nil, nil
+		p.cursor, p.cursorName = 0, ""
+		return true, nil
+	}
+	p.err = nil
+	p.from = ""
+	prev := p.list
+	p.list = rowsOf(ev.Listing.Entries)
+	for n := range p.marks {
+		if p.index(n) < 0 {
+			delete(p.marks, n)
+		}
+	}
+	switch {
+	case first:
+		p.cursor = 0
+		if i := p.index(p.back); p.back != "" && i >= 0 {
+			p.cursor = i
+			p.touched = true
+		}
+		p.back = ""
+	case !p.touched:
+		// The cursor keeps its row.
+		p.gone = nil
+	default:
+		p.follow(prev)
+	}
+	p.cursor = max(0, min(p.cursor, len(p.rows())-1))
+	if r, ok := p.current(); ok {
+		p.cursorName = r.Name
+	}
+	return true, nil
+}
+
+// follow keeps the cursor on the name it was on. When the name is gone,
+// its row, as prev had it, stays where it was, marked gone, with the
+// cursor on it.
+func (p *pane) follow(prev []row) {
+	if p.gone != nil && p.index(p.gone.Name) >= 0 {
+		p.gone = nil
+	}
+	if p.gone != nil {
+		p.goneAt = min(p.goneAt, len(p.list))
+		p.cursor = p.goneAt
+		return
+	}
+	if i := p.index(p.cursorName); i >= 0 {
+		p.cursor = i
+		return
+	}
+	if p.cursorName == "" {
+		return
+	}
+	// The row the cursor was on is gone: keep it as it was last seen.
+	var last row
+	found := false
+	for _, r := range prev {
+		if r.Name == p.cursorName {
+			last, found = r, true
+			break
+		}
+	}
+	if !found {
+		return
+	}
+	last.gone = true
+	p.gone = &last
+	p.goneAt = min(p.cursor, len(p.list))
+	p.cursor = p.goneAt
+}
+
+// index is where the entry named n is in list, -1 when it is not there.
+func (p *pane) index(n string) int {
+	return slices.IndexFunc(p.list, func(r row) bool { return r.Name == n })
+}
+
+// rowsOf are entries as rows, in the order a pane shows them: directories
+// first, then by the shown name without regard to case.
+func rowsOf(es []model.Entry) []row {
+	rs := make([]row, len(es))
+	for i, e := range es {
+		rs[i] = row{Entry: e, disp: name.Display(e.Name)}
+	}
+	slices.SortStableFunc(rs, func(a, b row) int {
+		if ad, bd := a.Kind == model.KindDir, b.Kind == model.KindDir; ad != bd {
+			if ad {
+				return -1
+			}
+			return 1
+		}
+		if c := cmp.Compare(strings.ToLower(a.disp), strings.ToLower(b.disp)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Name, b.Name)
+	})
+	return rs
+}
+
+// marked are the rows marked, in the order shown.
+func (p *pane) marked() []row {
+	var rs []row
+	for _, r := range p.list {
+		if p.marks[r.Name] {
+			rs = append(rs, r)
+		}
+	}
+	return rs
+}
+
+// scrollInto moves top so that the cursor is among the room rows drawn.
+func (p *pane) scrollInto(room int) {
+	n := len(p.rows())
+	if room <= 0 {
+		return
+	}
+	p.top = max(0, min(p.top, n-room))
+	p.top = min(p.top, p.cursor)
+	if p.cursor >= p.top+room {
+		p.top = p.cursor - room + 1
+	}
+}

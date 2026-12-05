@@ -1,0 +1,644 @@
+package tui
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/babarot/bb/internal/logging"
+	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/bb/internal/name"
+	"github.com/babarot/bb/internal/theme"
+	"github.com/babarot/bb/internal/tui/statusline"
+)
+
+// The screen is, from the top: the header with the two panes' paths, the
+// two panes side by side, the log area, and the status line.
+
+// logRows is how many records the log area shows; logHeight is the area
+// with its frame. A terminal shorter than logMinHeight gets no log area,
+// so that the panes keep their rows. They are constants: what fits a
+// screen is not a matter of taste.
+const (
+	logRows      = 4
+	logHeight    = logRows + 2
+	logMinHeight = 20
+)
+
+// render draws the screen, each line as wide as the terminal.
+func (m *Model) render() string {
+	if m.width <= 0 || m.height <= 0 {
+		return ""
+	}
+	lines := make([]string, 0, m.height)
+	lines = append(lines, m.header())
+	logH := 0
+	if m.height >= logMinHeight {
+		logH = logHeight
+	}
+	bodyH := max(m.height-2-logH, 0)
+	lw := m.width / 2
+	left := m.drawPane(m.panes[0], m.active == 0, lw, bodyH)
+	right := m.drawPane(m.panes[1], m.active == 1, m.width-lw, bodyH)
+	for i := range bodyH {
+		lines = append(lines, left[i]+right[i])
+	}
+	if logH > 0 {
+		lines = append(lines, m.drawLog(m.width)...)
+	}
+	if m.height > 1 {
+		lines = append(lines, m.status())
+	}
+	return strings.Join(lines[:min(len(lines), m.height)], "\n")
+}
+
+// header is the first line: bb's name, then the path of each pane, the
+// active one marked.
+func (m *Model) header() string {
+	var l line
+	l.add(m.st.name, " bb ")
+	l.add(m.st.dim, " // ")
+	room := max((m.width-l.w-4)/2-2, 4)
+	for i, p := range m.panes {
+		chip := " " + fitLeft(m.shownPath(p.path), room) + " "
+		if i == m.active {
+			l.add(m.st.chipOn, chip)
+		} else {
+			l.add(m.st.chipOff, chip)
+		}
+		l.add(m.st.base, "  ")
+	}
+	return l.fill(m.st.base, m.width)
+}
+
+// shownPath is a path as the screen shows it: home as ~, and every part
+// as name.Display shows a name.
+func (m *Model) shownPath(path string) string {
+	return name.Display(tilde(path, m.set.Home))
+}
+
+// drawPane draws p in a frame w cells wide and h high: its path and volume
+// on the top edge, the column heads, the rows with a scrollbar column, and
+// where the cursor is on the bottom edge.
+func (m *Model) drawPane(p *pane, active bool, w, h int) []string {
+	lines := make([]string, h)
+	for i := range lines {
+		lines[i] = m.st.base.Width(w).Render("")
+	}
+	if h < 3 || w < 4 {
+		return lines
+	}
+	border := m.st.border
+	if active {
+		border = m.st.focus
+	}
+	inner := w - 2
+
+	// The top edge: the path, and the volume at the right.
+	note := ""
+	if p.loaded && p.vol.FSType != "" {
+		note = " " + p.vol.FSType
+		if p.vol.Network {
+			note += " · network"
+		}
+		note += " "
+	}
+	pathStyle := m.st.pathOff
+	if active {
+		pathStyle = m.st.pathOn
+	}
+	room := max(inner-ansi.StringWidth(note)-3, 1)
+	title := " " + fitLeft(m.shownPath(p.path), room) + " "
+	var top line
+	top.add(border, "╭")
+	top.add(pathStyle, title)
+	top.add(border, strings.Repeat("─", max(inner-ansi.StringWidth(title)-ansi.StringWidth(note), 0)))
+	top.add(m.st.label, note)
+	top.add(border, "╮")
+	lines[0] = top.fill(m.st.base, w)
+
+	// The bottom edge: the cursor's row, and the marks with their size.
+	rows := p.rows()
+	count := fmt.Sprintf(" %d/%d ", min(p.cursor+1, len(rows)), len(rows))
+	if marked := p.marked(); len(marked) > 0 {
+		var size int64
+		for _, r := range marked {
+			size += r.Size
+		}
+		count = fmt.Sprintf(" %d/%d · %d marked %s ", min(p.cursor+1, len(rows)), len(rows), len(marked), human(size))
+	}
+	if len(rows) == 0 || ansi.StringWidth(count) > inner {
+		count = ""
+	}
+	var bottom line
+	bottom.add(border, "╰"+strings.Repeat("─", inner-ansi.StringWidth(count)))
+	bottom.add(m.st.label, count)
+	bottom.add(border, "╯")
+	lines[h-1] = bottom.fill(m.st.base, w)
+
+	// The body: column heads, then the rows. The last column of the body
+	// is the scrollbar's, kept when every row shows so that the columns do
+	// not move when rows come.
+	body := inner - 1
+	cols := columnsFor(body)
+	listRoom := h - 3
+	p.scrollInto(listRoom)
+	for i := 1; i < h-1; i++ {
+		var l line
+		l.add(border, "│")
+		if i == 1 {
+			l.add(m.st.head, cols.head(body))
+			l.add(m.st.base, " ")
+		} else {
+			r := i - 2
+			l.addLine(m.drawRow(p, active, p.top+r, cols, body))
+			l.addLine(m.scrollCell(r, listRoom, p.top, len(rows)))
+		}
+		l.add(border, "│")
+		lines[i] = l.fill(m.st.base, w)
+	}
+	return lines
+}
+
+// columns are the widths of a row's parts: the name, the size and the
+// time, 0 for a part left out on a narrow pane.
+type columns struct{ name, size, mod int }
+
+// A row is the cursor's mark, the mark, a space, the name, then the size
+// and the time each after a space and with one after the time.
+const (
+	rowLead  = 3
+	sizeCols = 7
+	modCols  = 14
+	minName  = 16
+)
+
+func columnsFor(w int) columns {
+	c := columns{size: sizeCols, mod: modCols}
+	c.name = w - rowLead - (1 + sizeCols) - (1 + modCols + 1)
+	if c.name < minName {
+		c.mod = 0
+		c.name = w - rowLead - (1 + sizeCols + 1)
+	}
+	if c.name < minName {
+		c.size = 0
+		c.name = w - rowLead
+	}
+	c.name = max(c.name, 1)
+	return c
+}
+
+func (c columns) head(w int) string {
+	s := strings.Repeat(" ", rowLead) + fit("NAME", c.name)
+	if c.size > 0 {
+		s += " " + rjust("SIZE", c.size)
+	}
+	if c.mod > 0 {
+		s += " " + fit("MODIFIED", c.mod) + " "
+	} else if c.size > 0 {
+		s += " "
+	}
+	return fit(s, w)
+}
+
+// drawRow draws row i of p, w cells wide.
+func (m *Model) drawRow(p *pane, active bool, i int, c columns, w int) line {
+	var l line
+	rows := p.rows()
+	if i >= len(rows) {
+		if i == 0 {
+			l.add(m.st.base, strings.Repeat(" ", rowLead))
+			switch {
+			case !p.loaded:
+				l.add(m.st.label, "reading…")
+			case p.err != nil:
+				l.add(m.st.failure, ansi.Truncate(readError(p.err), max(w-rowLead, 0), "…"))
+			default:
+				l.add(m.st.label, "(empty)")
+			}
+		}
+		l.pad(m.st.base, w)
+		return l
+	}
+	r := rows[i]
+	isCur := i == p.cursor
+	marked := p.marks[r.Name]
+	bg := m.st.base
+	switch {
+	case marked && isCur && active:
+		bg = m.st.pickSel
+	case marked:
+		bg = m.st.pick
+	case isCur && active:
+		bg = m.st.cursor
+	}
+	on := func(s lipgloss.Style) lipgloss.Style { return s.Background(bg.GetBackground()) }
+
+	switch {
+	case isCur && active:
+		l.add(on(m.st.focus), "▎")
+	case isCur:
+		l.add(on(m.st.dim), "▏")
+	default:
+		l.add(bg, " ")
+	}
+	if marked {
+		l.add(on(m.st.mark), "●")
+	} else {
+		l.add(bg, " ")
+	}
+	l.add(bg, " ")
+
+	shown := r.disp
+	if r.Kind == model.KindDir {
+		shown += "/"
+	}
+	if r.gone {
+		const tag = " (gone)"
+		n := ansi.Truncate(shown, max(c.name-len(tag), 1), "…")
+		l.add(on(m.st.dim), n)
+		l.add(on(m.st.failure), tag)
+		l.add(bg, strings.Repeat(" ", max(c.name-ansi.StringWidth(n)-len(tag), 0)))
+	} else {
+		ns := on(m.kindStyle(r.Entry))
+		if isCur && active {
+			ns = ns.Bold(true)
+		}
+		l.add(ns, fit(shown, c.name))
+	}
+	if c.size > 0 {
+		size := "-"
+		if r.Kind != model.KindDir {
+			size = human(r.Size)
+		}
+		l.add(on(m.st.label), " "+rjust(size, c.size))
+	}
+	if c.mod > 0 {
+		mod := ""
+		if !r.ModTime.IsZero() {
+			mod = r.ModTime.In(m.loc).Format("06-01-02 15:04")
+		}
+		l.add(on(m.st.label), " "+fit(mod, c.mod)+" ")
+	} else if c.size > 0 {
+		l.add(bg, " ")
+	}
+	l.pad(bg, w)
+	return l
+}
+
+// readError is why a directory could not be read, in a few words.
+func readError(err error) string {
+	if pe, ok := errors.AsType[*fs.PathError](err); ok {
+		return "cannot read: " + pe.Err.Error()
+	}
+	return "cannot read: " + err.Error()
+}
+
+// kindStyle is the color of an entry's name, from the theme alone: a
+// directory, a symbolic link, a program, an archive, an image, the rest.
+func (m *Model) kindStyle(e model.Entry) lipgloss.Style {
+	switch {
+	case e.Kind == model.KindDir:
+		return m.st.kindDir
+	case e.Kind == model.KindSymlink:
+		return m.st.kindLink
+	case e.Kind == model.KindFile && e.Perm&0o111 != 0:
+		return m.st.kindExec
+	case isArchive(e.Name):
+		return m.st.kindArchive
+	case isImage(e.Name):
+		return m.st.kindImage
+	}
+	return m.st.text
+}
+
+var (
+	archiveExts = []string{".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".zst", ".7z", ".rar"}
+	imageExts   = []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".bmp", ".tiff", ".svg"}
+)
+
+func isArchive(n string) bool { return slices.Contains(archiveExts, strings.ToLower(filepath.Ext(n))) }
+func isImage(n string) bool   { return slices.Contains(imageExts, strings.ToLower(filepath.Ext(n))) }
+
+// scrollCell is the scrollbar's cell on row r of a list of room rows that
+// shows total rows from first: ↑, the track, the thumb, ↓, as btop draws
+// it. It is blank when every row shows or the list is too short for it.
+func (m *Model) scrollCell(r, room, first, total int) line {
+	var l line
+	if total <= room || room < 3 {
+		l.add(m.st.base, " ")
+		return l
+	}
+	first = max(0, min(first, total-room))
+	switch r {
+	case 0:
+		st := m.st.dim
+		if first > 0 {
+			st = m.st.arrow
+		}
+		l.add(st, "↑")
+	case room - 1:
+		st := m.st.dim
+		if first < total-room {
+			st = m.st.arrow
+		}
+		l.add(st, "↓")
+	default:
+		from, to := thumbAt(first, room, total, room-2)
+		if t := r - 1; t >= from && t < to {
+			l.add(m.st.thumb, "█")
+		} else {
+			l.add(m.st.track, "│")
+		}
+	}
+	return l
+}
+
+// thumbAt places a scrollbar's thumb on a track of length rows, for a view
+// of room lines from first out of total, as the rows [from, to). It
+// touches an end of the track only when the view is at that end, so that a
+// thumb at an end says nothing is past it.
+func thumbAt(first, room, total, length int) (from, to int) {
+	size := max(1, min(length, (length*room+total/2)/total))
+	span, last := length-size, total-room
+	from = (first*span + last/2) / last
+	if first > 0 && from == 0 && span > 1 {
+		from = 1
+	}
+	if first < last && from == span && span > 1 {
+		from = span - 1
+	}
+	return from, from + size
+}
+
+// drawLog draws the log area: the latest records of the log file, as the
+// file has them, w cells wide.
+func (m *Model) drawLog(w int) []string {
+	lines := make([]string, logHeight)
+	inner := w - 2
+	var top line
+	top.add(m.st.border, "╭")
+	top.add(m.st.logTitle, " log ")
+	top.add(m.st.border, strings.Repeat("─", max(inner-5, 0)))
+	top.add(m.st.border, "╮")
+	lines[0] = top.fill(m.st.base, w)
+	var recs []logging.Record
+	if m.set.Records != nil {
+		recs = m.set.Records.All()
+	}
+	recs = recs[max(len(recs)-logRows, 0):]
+	for i := range logRows {
+		var l line
+		l.add(m.st.border, "│")
+		l.add(m.st.base, " ")
+		var body line
+		if i < len(recs) {
+			body = m.logLine(recs[i])
+		}
+		l.addLine(body.cut(max(inner-2, 0)))
+		l.pad(m.st.base, inner)
+		l.add(m.st.base, " ")
+		l.add(m.st.border, "│")
+		lines[1+i] = l.fill(m.st.base, w)
+	}
+	var bottom line
+	bottom.add(m.st.border, "╰"+strings.Repeat("─", max(inner, 0))+"╯")
+	lines[logHeight-1] = bottom.fill(m.st.base, w)
+	return lines
+}
+
+// logLine is a record as the log area shows it: the time, the level, the
+// message, and the attributes but the run's.
+func (m *Model) logLine(r logging.Record) line {
+	var l line
+	l.add(m.st.dim, r.Time.In(m.loc).Format("15:04:05")+" ")
+	lvl := m.st.label
+	switch {
+	case r.Level >= slog.LevelError:
+		lvl = m.st.failure
+	case r.Level >= slog.LevelWarn:
+		lvl = m.st.refusal
+	case r.Level >= slog.LevelInfo:
+		lvl = m.st.info
+	}
+	l.add(lvl, fmt.Sprintf("%-5s ", r.Level.String()))
+	l.add(m.st.logMsg, name.Display(r.Msg))
+	var attrs []string
+	for _, a := range r.Attrs {
+		if a.Key == logging.KeyRun {
+			continue
+		}
+		v := a.Value.String()
+		switch a.Key {
+		case logging.KeyDir, logging.KeyTo, logging.KeyPaths:
+			v = tilde(v, m.set.Home)
+		}
+		attrs = append(attrs, a.Key+"="+name.Display(v))
+	}
+	if len(attrs) > 0 {
+		l.add(m.st.label, "  "+strings.Join(attrs, " "))
+	}
+	return l
+}
+
+// status is the last line: what the status line says at the left, the
+// active pane's volume, the trash command and the help key at the right.
+func (m *Model) status() string {
+	p := m.panes[m.active]
+	var right []string
+	if p.loaded && p.vol.FSType != "" {
+		v := p.vol.FSType
+		if p.vol.Network {
+			v += " · network"
+		}
+		right = append(right, v)
+	}
+	trash := "unset"
+	if len(m.set.Trash) > 0 {
+		trash = filepath.Base(m.set.Trash[0])
+	}
+	right = append(right, "trash: "+name.Display(trash))
+	if keys := m.km.Keys("help"); len(keys) > 0 {
+		right = append(right, keys[0]+" keys")
+	}
+	r := strings.Join(right, " · ") + " "
+
+	kind, text := m.line.Shown(m.now(), m.activities(), "")
+	st := m.st.label
+	switch kind {
+	case statusline.Info:
+		st = m.st.info
+	case statusline.Refusal:
+		st = m.st.refusal
+	case statusline.Failure:
+		st = m.st.failure
+	}
+	var l line
+	room := max(m.width-ansi.StringWidth(r)-2, 0)
+	if text != "" {
+		l.add(st, " "+ansi.Truncate(name.Display(text), room, "…"))
+	}
+	l.pad(m.st.base, max(m.width-ansi.StringWidth(r), 0))
+	l.add(m.st.label, r)
+	return l.fill(m.st.base, m.width)
+}
+
+// activities is the work in progress the status line shows: none yet.
+func (m *Model) activities() []string { return nil }
+
+// line is a line being drawn: styled runs, and how many cells they take.
+type line struct {
+	b strings.Builder
+	w int
+}
+
+// add appends text in st. text has no escape sequence of its own.
+func (l *line) add(st lipgloss.Style, text string) {
+	if text == "" {
+		return
+	}
+	l.b.WriteString(st.Render(text))
+	l.w += ansi.StringWidth(text)
+}
+
+func (l *line) addLine(o line) {
+	l.b.WriteString(o.b.String())
+	l.w += o.w
+}
+
+// pad fills the line with spaces in st up to w cells.
+func (l *line) pad(st lipgloss.Style, w int) {
+	if l.w < w {
+		l.add(st, strings.Repeat(" ", w-l.w))
+	}
+}
+
+// cut is the line cut to w cells.
+func (l *line) cut(w int) line {
+	if l.w <= w {
+		return *l
+	}
+	var o line
+	o.b.WriteString(ansi.Truncate(l.b.String(), w, "…"))
+	o.w = w
+	return o
+}
+
+// fill is the line padded or cut to exactly w cells.
+func (l *line) fill(st lipgloss.Style, w int) string {
+	if l.w > w {
+		c := l.cut(w)
+		return c.b.String()
+	}
+	l.pad(st, w)
+	return l.b.String()
+}
+
+// fit is s, plain text, cut with "…" or padded to w cells.
+func fit(s string, w int) string {
+	if w <= 0 {
+		return ""
+	}
+	s = ansi.Truncate(s, w, "…")
+	return s + strings.Repeat(" ", max(w-ansi.StringWidth(s), 0))
+}
+
+// fitLeft is s, plain text, with its start cut and "…" put first when it
+// is wider than w cells: the end of a path is the part that tells.
+func fitLeft(s string, w int) string {
+	sw := ansi.StringWidth(s)
+	if sw <= w {
+		return s
+	}
+	return ansi.TruncateLeft(s, sw-w+1, "…")
+}
+
+func rjust(s string, w int) string {
+	return strings.Repeat(" ", max(w-ansi.StringWidth(s), 0)) + s
+}
+
+// human is a size in bytes as a few characters: 512B, 1.5K, 20.0M.
+func human(n int64) string {
+	if n < 1024 {
+		return fmt.Sprintf("%dB", n)
+	}
+	f := float64(n)
+	for _, u := range []string{"K", "M", "G", "T"} {
+		f /= 1024
+		if f < 1024 || u == "T" {
+			return fmt.Sprintf("%.1f%s", f, u)
+		}
+	}
+	return ""
+}
+
+// tilde is path with home written as ~.
+func tilde(path, home string) string {
+	if home == "" || home == "/" {
+		return path
+	}
+	if path == home {
+		return "~"
+	}
+	if rest, ok := strings.CutPrefix(path, home+"/"); ok {
+		return "~/" + rest
+	}
+	return path
+}
+
+// styles are the palette's colors given their uses on the screen.
+type styles struct {
+	base, text, dim, label, head   lipgloss.Style
+	name, chipOn, chipOff          lipgloss.Style
+	border, focus, pathOn, pathOff lipgloss.Style
+	cursor, pick, pickSel, mark    lipgloss.Style
+	kindDir, kindLink, kindExec    lipgloss.Style
+	kindArchive, kindImage         lipgloss.Style
+	arrow, track, thumb            lipgloss.Style
+	info, refusal, failure         lipgloss.Style
+	logTitle, logMsg               lipgloss.Style
+}
+
+func newStyles(p theme.Palette) styles {
+	c := lipgloss.Color
+	base := lipgloss.NewStyle().Background(c(p.Base)).Foreground(c(p.Text))
+	fg := func(col string) lipgloss.Style { return base.Foreground(c(col)) }
+	return styles{
+		base:        base,
+		text:        fg(p.Text),
+		dim:         fg(p.Dim),
+		label:       fg(p.Overlay),
+		head:        fg(p.Subtext1).Bold(true),
+		name:        fg(p.Blue).Background(c(p.Surface0)).Bold(true),
+		chipOn:      fg(p.Text).Background(c(p.Surface1)).Bold(true),
+		chipOff:     fg(p.Subtext0),
+		border:      fg(p.Surface1),
+		focus:       fg(p.Blue),
+		pathOn:      fg(p.Subtext1).Bold(true),
+		pathOff:     fg(p.Overlay),
+		cursor:      base.Background(c(p.Surface0)),
+		pick:        base.Background(c(p.Pick)),
+		pickSel:     base.Background(c(p.PickSel)),
+		mark:        fg(p.Mauve),
+		kindDir:     fg(p.Blue),
+		kindLink:    fg(p.Mauve),
+		kindExec:    fg(p.Green),
+		kindArchive: fg(p.Peach),
+		kindImage:   fg(p.Teal),
+		arrow:       fg(p.Subtext0),
+		track:       fg(p.Surface0),
+		thumb:       fg(p.Overlay),
+		info:        fg(p.Green),
+		refusal:     fg(p.Yellow),
+		failure:     fg(p.Red),
+		logTitle:    fg(p.Subtext0).Bold(true),
+		logMsg:      fg(p.Subtext1),
+	}
+}

@@ -33,6 +33,12 @@ type fakeFS struct {
 	// stuck are paths whose reads wait for their gate even when canceled,
 	// as a system call on a network volume that does not answer.
 	stuck map[string]bool
+	// watchable are the paths Watch accepts; the others are refused, and
+	// polled. watches are the live watches by path, stopped the stopped
+	// ones.
+	watchable map[string]bool
+	watches   map[string]chan struct{}
+	stopped   map[string]int
 }
 
 func newFakeFS() *fakeFS {
@@ -40,6 +46,7 @@ func newFakeFS() *fakeFS {
 		dirs: map[string][]model.Entry{}, errs: map[string]error{}, network: map[string]bool{},
 		gates: map[string]chan struct{}{}, reads: map[string]int{}, running: map[bool]int{}, most: map[bool]int{},
 		started: make(chan string, 100), stuck: map[string]bool{},
+		watchable: map[string]bool{}, watches: map[string]chan struct{}{}, stopped: map[string]int{},
 	}
 }
 
@@ -106,6 +113,46 @@ func (f *fakeFS) Volume(path string) (model.Volume, error) {
 		return model.Volume{Network: true, FSType: "smbfs"}, nil
 	}
 	return model.Volume{FSType: "apfs"}, nil
+}
+
+func (f *fakeFS) Watch(path string, entries int) (<-chan struct{}, func(), error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.watchable[path] {
+		return nil, nil, errors.New("not watched")
+	}
+	ch := make(chan struct{}, 1)
+	f.watches[path] = ch
+	return ch, sync.OnceFunc(func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.stopped[path]++
+		if f.watches[path] == ch {
+			delete(f.watches, path)
+		}
+		close(ch)
+	}), nil
+}
+
+// notify tells the watch of path that something changed, and reports
+// whether one was live.
+func (f *fakeFS) notify(path string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ch, ok := f.watches[path]
+	if ok {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+	return ok
+}
+
+func (f *fakeFS) stops(path string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.stopped[path]
 }
 
 func (f *fakeFS) readsOf(path string) int {
@@ -323,6 +370,68 @@ func TestTheScreenOwnsTheEntries(t *testing.T) {
 	}
 }
 
+// A local directory is watched: a change told is read and sent, and the
+// polls leave it alone. Leaving it stops the watch.
+func TestWatchedDirectory(t *testing.T) {
+	f := newFakeFS()
+	f.set("/a", "x")
+	f.set("/b", "y")
+	f.watchable["/a"] = true
+	e, clock := start(t, f)
+	e.Open(1, "/a")
+	idle(t, e)
+	drain(e)
+	reads := f.readsOf("/a")
+
+	clock.tick(t, pollLocal)
+	idle(t, e)
+	if f.readsOf("/a") != reads {
+		t.Fatal("a watched directory was polled")
+	}
+	f.set("/a", "x", "new")
+	if !f.notify("/a") {
+		t.Fatal("no watch is live")
+	}
+	waitFor(t, func() bool { return f.readsOf("/a") > reads })
+	idle(t, e)
+	evs := drain(e)
+	if len(evs) != 1 || !slices.Equal(names(evs[0]), []string{"new", "x"}) && !slices.Equal(names(evs[0]), []string{"x", "new"}) {
+		t.Fatalf("events after a change = %+v", evs)
+	}
+
+	e.Open(1, "/b")
+	idle(t, e)
+	waitFor(t, func() bool { return f.stops("/a") == 1 })
+	if f.notify("/a") {
+		t.Error("the watch of a directory left is live")
+	}
+}
+
+// A directory the system will not watch, and one on a network volume, are
+// polled.
+func TestUnwatchedDirectoriesArePolled(t *testing.T) {
+	f := newFakeFS()
+	f.set("/big", "x")
+	f.set("/nas", "y")
+	f.network["/nas"] = true
+	f.watchable["/nas"] = true
+	e, clock := start(t, f)
+	e.Open(1, "/big")
+	e.Open(2, "/nas")
+	idle(t, e)
+	drain(e)
+	if f.notify("/nas") {
+		t.Fatal("a network volume was watched")
+	}
+	big, nas := f.readsOf("/big"), f.readsOf("/nas")
+	clock.tick(t, pollLocal)
+	clock.tick(t, pollNetwork)
+	idle(t, e)
+	if f.readsOf("/big") != big+1 || f.readsOf("/nas") != nas+1 {
+		t.Errorf("reads: /big %d→%d, /nas %d→%d", big, f.readsOf("/big"), nas, f.readsOf("/nas"))
+	}
+}
+
 // Reload sends the directory even when nothing changed.
 func TestReloadAlwaysSends(t *testing.T) {
 	f := newFakeFS()
@@ -523,8 +632,7 @@ func chanSeq[T any](ch <-chan T) iter.Seq[T] {
 	}
 }
 
-// The engine reads a real directory, and sees a file made in it at the
-// next poll.
+// The engine reads a real directory, and sees a directory made in it.
 func TestRealDirectory(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "a"), []byte("hi"), 0o600); err != nil {
@@ -540,14 +648,16 @@ func TestRealDirectory(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "b"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	tick := pollLocal
 	if evs[0].Listing.Volume.Network {
-		tick = pollNetwork
+		clock.tick(t, pollNetwork)
 	}
-	clock.tick(t, tick)
-	idle(t, e)
-	evs = drain(e)
-	if len(evs) != 1 || !slices.Equal(names(evs[0]), []string{"a", "b"}) || evs[0].Listing.Entries[1].Kind != model.KindDir {
-		t.Fatalf("events = %+v", evs)
+	// On a local disk the system tells of the change.
+	select {
+	case ev := <-e.Events():
+		if !slices.Equal(names(ev), []string{"a", "b"}) || ev.Listing.Entries[1].Kind != model.KindDir {
+			t.Fatalf("event = %+v", ev)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the new directory was never sent")
 	}
 }

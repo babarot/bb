@@ -11,12 +11,14 @@ bb is split into layers. A package imports only packages of lower layers, and on
 | 0 | `internal/logging` | The slog logger, the log file, the attribute keys, and the records kept in memory for the screen | - | - |
 | 0 | `internal/near` | The closest of a few names to one mistyped, for a did-you-mean | - | - |
 | 0 | `internal/theme` | The color schemes, the only place colors come from | - | - |
+| 0 | `internal/name` | The name a file is shown by: control characters made visible, then NFC | - | `golang.org/x/text` |
+| 0 | `internal/tui/statusline` | What the status line shows, and for how long | - | - |
 | 1 | `internal/config` | Reading the config file and reporting its mistakes where they are | `internal/near`, `internal/theme` | `github.com/pelletier/go-toml/v2` |
 | 1 | `internal/tui/keymap` | Keys bound to actions by name | `internal/near` | - |
-| 2 | `internal/fs` | Reading the file system: a directory's entries (getattrlistbulk on macOS) and the volume a path is on | `internal/model` | `golang.org/x/sys/unix` |
-| 3 | `internal/engine` | What bb knows of the directories on screen, and the one place that reads them: generations, limits on reads at once, polls | `internal/logging`, `internal/model` | - |
-| 4 | `internal/tui` | The screen | `internal/theme`, `internal/tui/keymap` | `charm.land/bubbletea/v2`, `charm.land/lipgloss/v2` |
-| 5 | `internal/app` | Putting it together: flags, the config file, the log, the keymap, and starting the screen | `internal/config`, `internal/logging`, `internal/tui`, `internal/tui/keymap` | - |
+| 2 | `internal/fs` | Reading the file system: a directory's entries (getattrlistbulk on macOS), the volume a path is on, and watching a directory for changes | `internal/model` | `github.com/fsnotify/fsnotify`, `golang.org/x/sys/unix` |
+| 3 | `internal/engine` | What bb knows of the directories on screen, and the one place that reads them: generations, limits on reads at once, watches and polls | `internal/logging`, `internal/model` | - |
+| 4 | `internal/tui` | The screen: the two panes, the log area and the status line | `internal/engine`, `internal/logging`, `internal/model`, `internal/name`, `internal/theme`, `internal/tui/keymap`, `internal/tui/statusline` | `charm.land/bubbletea/v2`, `charm.land/lipgloss/v2`, `github.com/charmbracelet/x/ansi` |
+| 5 | `internal/app` | Putting it together: flags, the config file, the log, the keymap, the engine, and starting the screen | `internal/config`, `internal/engine`, `internal/fs`, `internal/logging`, `internal/tui`, `internal/tui/keymap` | - |
 | 6 | `main` | Calls app.Run | `internal/app` | - |
 
 Standard library packages that reach outside the process:

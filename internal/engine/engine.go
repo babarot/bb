@@ -6,8 +6,10 @@
 // Every open is given a generation, and a result reaches the screen only
 // while its generation is the view's latest: a directory left before its
 // read ends is never drawn. Reads run in the background, a few at a time
-// for each kind of volume, and the directories on screen are read again
-// at an interval to see changes.
+// for each kind of volume, and the directories on screen are watched for
+// changes: through the system's notices on a local disk, by reading them
+// again at an interval on a network volume, where notices do not always
+// come.
 //
 // The engine does not import Bubble Tea. It sends its own events on a
 // channel, and the screen turns them into messages, so that it can be
@@ -32,6 +34,10 @@ type FS interface {
 	ReadDir(ctx context.Context, path string) ([]model.Entry, error)
 	// Volume says what path is on.
 	Volume(path string) (model.Volume, error)
+	// Watch tells on changes of every change in the directory at path,
+	// which has entries entries, until stop is called. An error means the
+	// directory is read again at an interval instead.
+	Watch(path string, entries int) (changes <-chan struct{}, stop func(), err error)
 }
 
 // View is a place on screen that shows a directory, numbered by the
@@ -52,10 +58,11 @@ type Event struct {
 	Err     error
 }
 
-// The intervals at which the directories on screen are read again. A
-// network volume is read less often, to spare the server; changes are not
-// always announced there. They are constants: there is no right value
-// that differs by person.
+// The intervals at which the directories on screen that are not watched
+// are read again: those on a network volume, where changes are not always
+// announced, and those on a local disk the system would not watch. A
+// network volume is read less often, to spare the server. They are
+// constants: there is no right value that differs by person.
 const (
 	pollLocal   = time.Second
 	pollNetwork = 3 * time.Second
@@ -139,6 +146,12 @@ type view struct {
 	last    []model.Entry
 	lastErr string
 	sent    bool
+	// watched is the path the system tells of changes in, and stopWatch
+	// stops it; "" when none is. watching is true while a watch is being
+	// set up.
+	watched   string
+	stopWatch func()
+	watching  bool
 }
 
 // hold is a directory a file operation is changing.
@@ -186,6 +199,11 @@ func (e *Engine) Close() {
 	e.cancel()
 	for _, stop := range e.stops {
 		stop()
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, vw := range e.views {
+		e.unwatch(vw)
 	}
 }
 
@@ -312,6 +330,15 @@ func (e *Engine) detach(vw *view) {
 	}
 	vw.running, vw.again, vw.cancel = false, false, nil
 	vw.reading = 0
+	e.unwatch(vw)
+}
+
+// unwatch stops the watch of vw's directory. e.mu is held.
+func (e *Engine) unwatch(vw *view) {
+	if vw.stopWatch != nil {
+		go vw.stopWatch()
+	}
+	vw.watched, vw.stopWatch, vw.watching = "", nil, false
 }
 
 // schedule starts a read for v, or asks for one more after the one
@@ -330,10 +357,7 @@ func (e *Engine) schedule(v View, vw *view, p priority) {
 	vw.running = true
 	e.reads++
 	vw.reading = e.reads
-	if e.work == 0 {
-		e.idle = make(chan struct{})
-	}
-	e.work++
+	e.begin()
 	ctx, cancel := context.WithCancel(e.ctx)
 	vw.cancel = cancel
 	go e.read(ctx, v, vw.reading, vw.gen, vw.path, vw.vol, p)
@@ -410,6 +434,12 @@ func (e *Engine) finish(v View, id, gen uint64, path string, vol *model.Volume, 
 		} else {
 			vw.last, vw.lastErr = kept, ""
 		}
+		if err == nil && !vol.Network && vw.watched != path && !vw.watching {
+			e.unwatch(vw)
+			vw.watching = true
+			e.begin()
+			go e.watch(v, gen, path, len(entries))
+		}
 	}
 	vw.running = false
 	vw.cancel = nil
@@ -417,6 +447,14 @@ func (e *Engine) finish(v View, id, gen uint64, path string, vol *model.Volume, 
 		vw.again = false
 		e.schedule(v, vw, vw.againPrio)
 	}
+}
+
+// begin counts work that Idle waits for. e.mu is held.
+func (e *Engine) begin() {
+	if e.work == 0 {
+		e.idle = make(chan struct{})
+	}
+	e.work++
 }
 
 // ended counts a read as ended, after any read it started, and wakes Idle
@@ -440,9 +478,56 @@ func sameEntry(a, b model.Entry) bool {
 	return a.Name == b.Name && a.Kind == b.Kind && a.Size == b.Size && a.ModTime.Equal(b.ModTime) && a.Perm == b.Perm && a.Inode == b.Inode
 }
 
-// poll reads the directories on screen again at each tick of their kind of
-// volume. A view whose read is still running is skipped, and one whose
-// volume is not known yet waits for its first read.
+// watch sets up the watch of path for v's open gen, and reads it again at
+// every change told until the watch is stopped. When the system will not
+// watch it, the polls read it.
+func (e *Engine) watch(v View, gen uint64, path string, entries int) {
+	changes, stop, err := e.fs.Watch(path, entries)
+	e.mu.Lock()
+	vw := e.views[v]
+	current := vw != nil && vw.gen == gen && vw.watching && e.ctx.Err() == nil
+	if current {
+		vw.watching = false
+		if err == nil {
+			vw.watched, vw.stopWatch = path, stop
+			// What changed between the read and the start of the watch is
+			// told by no notice: one more read covers it.
+			e.schedule(v, vw, prioPoll)
+		}
+	}
+	e.ended()
+	e.mu.Unlock()
+	if err != nil {
+		e.log.Debug("not watched; polled", logging.KeyDir, path, logging.KeyErr, err.Error())
+		return
+	}
+	if !current {
+		stop()
+		return
+	}
+	for {
+		select {
+		case <-e.ctx.Done():
+			return
+		case _, ok := <-changes:
+			if !ok {
+				return
+			}
+		}
+		e.mu.Lock()
+		vw := e.views[v]
+		if vw == nil || vw.gen != gen || vw.watched != path {
+			e.mu.Unlock()
+			return
+		}
+		e.schedule(v, vw, prioPoll)
+		e.mu.Unlock()
+	}
+}
+
+// poll reads the directories on screen that are not watched again at each
+// tick of their kind of volume. A view whose read is still running is
+// skipped, and one whose volume is not known yet waits for its first read.
 func (e *Engine) poll(localTick, networkTick <-chan time.Time, polled func()) {
 	for {
 		var network bool
@@ -455,7 +540,7 @@ func (e *Engine) poll(localTick, networkTick <-chan time.Time, polled func()) {
 		}
 		e.mu.Lock()
 		for v, vw := range e.views {
-			if vw.running || vw.vol == nil || vw.vol.Network != network {
+			if vw.running || vw.vol == nil || vw.vol.Network != network || vw.watched != "" || vw.watching {
 				continue
 			}
 			e.schedule(v, vw, prioPoll)

@@ -27,12 +27,14 @@ var layers = []layer{
 	{"internal/logging", 0, nil, nil, "The slog logger, the log file, the attribute keys, and the records kept in memory for the screen"},
 	{"internal/near", 0, nil, nil, "The closest of a few names to one mistyped, for a did-you-mean"},
 	{"internal/theme", 0, nil, nil, "The color schemes, the only place colors come from"},
+	{"internal/name", 0, nil, []string{"golang.org/x/text"}, "The name a file is shown by: control characters made visible, then NFC"},
+	{"internal/tui/statusline", 0, nil, nil, "What the status line shows, and for how long"},
 	{"internal/config", 1, []string{"internal/near", "internal/theme"}, []string{"github.com/pelletier/go-toml/v2"}, "Reading the config file and reporting its mistakes where they are"},
 	{"internal/tui/keymap", 1, []string{"internal/near"}, nil, "Keys bound to actions by name"},
-	{"internal/fs", 2, []string{"internal/model"}, []string{"golang.org/x/sys/unix"}, "Reading the file system: a directory's entries (getattrlistbulk on macOS) and the volume a path is on"},
-	{"internal/engine", 3, []string{"internal/logging", "internal/model"}, nil, "What bb knows of the directories on screen, and the one place that reads them: generations, limits on reads at once, polls"},
-	{"internal/tui", 4, []string{"internal/theme", "internal/tui/keymap"}, []string{"charm.land/bubbletea/v2", "charm.land/lipgloss/v2"}, "The screen"},
-	{"internal/app", 5, []string{"internal/config", "internal/logging", "internal/tui", "internal/tui/keymap"}, nil, "Putting it together: flags, the config file, the log, the keymap, and starting the screen"},
+	{"internal/fs", 2, []string{"internal/model"}, []string{"github.com/fsnotify/fsnotify", "golang.org/x/sys/unix"}, "Reading the file system: a directory's entries (getattrlistbulk on macOS), the volume a path is on, and watching a directory for changes"},
+	{"internal/engine", 3, []string{"internal/logging", "internal/model"}, nil, "What bb knows of the directories on screen, and the one place that reads them: generations, limits on reads at once, watches and polls"},
+	{"internal/tui", 4, []string{"internal/engine", "internal/logging", "internal/model", "internal/name", "internal/theme", "internal/tui/keymap", "internal/tui/statusline"}, []string{"charm.land/bubbletea/v2", "charm.land/lipgloss/v2", "github.com/charmbracelet/x/ansi"}, "The screen: the two panes, the log area and the status line"},
+	{"internal/app", 5, []string{"internal/config", "internal/engine", "internal/fs", "internal/logging", "internal/tui", "internal/tui/keymap"}, nil, "Putting it together: flags, the config file, the log, the keymap, the engine, and starting the screen"},
 	{"", 6, []string{"internal/app"}, nil, "Calls app.Run"},
 }
 

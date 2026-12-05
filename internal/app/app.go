@@ -1,5 +1,5 @@
 // Package app puts bb together: it reads the flags and the config file,
-// opens the log, makes the keymap and starts the screen. Nothing below it
+// opens the log, makes the keymap and the engine, and starts the screen. Nothing below it
 // reads flags or the environment, or keeps state in a package variable;
 // what each part needs is made here and passed down.
 package app
@@ -17,6 +17,8 @@ import (
 	"strings"
 
 	"github.com/babarot/bb/internal/config"
+	"github.com/babarot/bb/internal/engine"
+	bbfs "github.com/babarot/bb/internal/fs"
 	"github.com/babarot/bb/internal/logging"
 	"github.com/babarot/bb/internal/tui"
 	"github.com/babarot/bb/internal/tui/keymap"
@@ -108,7 +110,12 @@ func start(dir, cfgPath string, debug bool, stderr io.Writer) int {
 	}
 	log.Info("start", logging.KeyVersion, Version, "config", cfgPath, logging.KeyDir, dir, "log_level", level.Level().String())
 	home, _ := os.UserHomeDir()
-	err = tui.Run(context.Background(), km, log, tui.Settings{ThemeDark: cfg.Theme.Dark, ThemeLight: cfg.Theme.Light, Dir: dir, Home: home})
+	eng := engine.New(bbfs.Disk{}, engine.Options{Log: log})
+	defer eng.Close()
+	err = tui.Run(context.Background(), eng, km, log, tui.Settings{
+		ThemeDark: cfg.Theme.Dark, ThemeLight: cfg.Theme.Light,
+		Dir: dir, Home: home, Trash: cfg.Trash.Command, Records: recs,
+	})
 	if err != nil {
 		log.Error("the screen stopped", logging.KeyErr, err.Error())
 		fmt.Fprintf(stderr, "bb: %v\n", err)

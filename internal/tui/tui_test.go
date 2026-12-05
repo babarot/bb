@@ -1,22 +1,131 @@
 package tui
 
 import (
+	"flag"
+	"go/ast"
+	"go/parser"
+	gotoken "go/token"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/babarot/bb/internal/engine"
 	"github.com/babarot/bb/internal/logging"
+	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/bb/internal/theme"
 	"github.com/babarot/bb/internal/tui/keymap"
 )
 
-func newModel(t *testing.T, km keymap.Map) *Model {
+var update = flag.Bool("update", false, "rewrite the golden files")
+
+// clock is the fixed time of the tests.
+var clock = time.Date(2026, 12, 5, 10, 30, 0, 0, time.UTC)
+
+// fakeEngine answers nothing by itself: a test sends the results with
+// result.
+type fakeEngine struct {
+	gen     uint64
+	opened  map[engine.View][]string
+	gens    map[engine.View]uint64
+	reloads int
+}
+
+func newFakeEngine() *fakeEngine {
+	return &fakeEngine{opened: map[engine.View][]string{}, gens: map[engine.View]uint64{}}
+}
+
+func (f *fakeEngine) Open(v engine.View, path string) uint64 {
+	f.gen++
+	f.opened[v] = append(f.opened[v], path)
+	f.gens[v] = f.gen
+	return f.gen
+}
+
+func (f *fakeEngine) Reload(engine.View)          { f.reloads++ }
+func (f *fakeEngine) Events() <-chan engine.Event { return nil }
+
+// last is the path last opened in v.
+func (f *fakeEngine) last(v engine.View) string {
+	ps := f.opened[v]
+	if len(ps) == 0 {
+		return ""
+	}
+	return ps[len(ps)-1]
+}
+
+// result sends m the entries of v's latest open.
+func result(m *Model, f *fakeEngine, v engine.View, es ...model.Entry) {
+	m.Update(eventMsg{View: v, Gen: f.gens[v], Listing: model.Listing{Path: f.last(v), Volume: model.Volume{FSType: "apfs", MountPoint: "/"}, Entries: es}})
+}
+
+// failure sends m an error for v's latest open.
+func failure(m *Model, f *fakeEngine, v engine.View, err error) {
+	m.Update(eventMsg{View: v, Gen: f.gens[v], Err: err})
+}
+
+func dir(n string) model.Entry {
+	return model.Entry{Name: n, Kind: model.KindDir, Perm: 0o755, ModTime: clock.Add(-time.Hour)}
+}
+
+func file(n string, size int64) model.Entry {
+	return model.Entry{Name: n, Kind: model.KindFile, Size: size, Perm: 0o644, ModTime: clock.Add(-26 * time.Hour)}
+}
+
+// fixture is a directory with an entry of every kind the screen colors.
+func fixture() []model.Entry {
+	return []model.Entry{
+		dir("docs"), dir("src"),
+		{Name: "bin", Kind: model.KindSymlink, Perm: 0o777, ModTime: clock.Add(-48 * time.Hour)},
+		{Name: "build.sh", Kind: model.KindFile, Size: 812, Perm: 0o755, ModTime: clock.Add(-2 * time.Hour)},
+		file("photo.heic", 2_400_000), file("release.tar.gz", 31_000_000),
+		file("README.md", 4_100), file("がぎ.txt", 12),
+		file("red\x1b[31m.txt", 5),
+	}
+}
+
+type startOpt func(*Settings)
+
+func start(t *testing.T, km keymap.Map, w, h int, opts ...startOpt) (*Model, *fakeEngine) {
 	t.Helper()
-	m := New(km, logging.Discard(), Settings{ThemeDark: "default", ThemeLight: "latte", Dir: "/home/me/src", Home: "/home/me"})
-	m.Update(tea.WindowSizeMsg{Width: 60, Height: 10})
-	return m
+	f := newFakeEngine()
+	set := Settings{
+		ThemeDark: theme.DefaultDark, ThemeLight: theme.DefaultLight,
+		Dir: "/home/me/src/bb", Home: "/home/me", Location: time.UTC,
+		Now: func() time.Time { return clock },
+	}
+	for _, o := range opts {
+		o(&set)
+	}
+	m := New(f, km, logging.Discard(), set)
+	m.Init()
+	m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	return m, f
+}
+
+// loaded is a screen whose two panes show the fixture.
+func loaded(t *testing.T, opts ...startOpt) (*Model, *fakeEngine) {
+	t.Helper()
+	m, f := start(t, keymap.Default(), 100, 24, opts...)
+	result(m, f, leftView, fixture()...)
+	result(m, f, rightView, fixture()...)
+	return m, f
+}
+
+func press(m *Model, keys ...string) {
+	for _, k := range keys {
+		m.key(k)
+	}
 }
 
 // quits reports whether cmd is tea.Quit.
@@ -28,8 +137,18 @@ func quits(cmd tea.Cmd) bool {
 	return ok
 }
 
+// cursorName is the name on the disk under the cursor of pane i.
+func cursorName(m *Model, i int) string {
+	r, _ := m.panes[i].current()
+	return r.Name
+}
+
+func plainLines(m *Model) []string {
+	return strings.Split(ansi.Strip(m.render()), "\n")
+}
+
 func TestQuit(t *testing.T) {
-	m := newModel(t, keymap.Default())
+	m, _ := start(t, keymap.Default(), 60, 10)
 	if !quits(m.key("q")) || !quits(m.key(keymap.Interrupt)) {
 		t.Error("q and ctrl+c do not quit")
 	}
@@ -40,35 +159,273 @@ func TestQuit(t *testing.T) {
 	if len(ps) > 0 {
 		t.Fatal(ps)
 	}
-	m = newModel(t, km)
+	m, _ = start(t, km, 60, 10)
 	if quits(m.key("q")) || !quits(m.key("Q")) {
 		t.Error("quit does not follow its key")
 	}
 }
 
-// Every line is as wide as the terminal, and the status line names the
-// keys as the keymap has them.
-func TestRender(t *testing.T) {
-	km, _ := keymap.Apply(keymap.Default(), map[string][]string{"quit": {"Q"}})
-	m := newModel(t, km)
-	lines := strings.Split(m.render(), "\n")
-	if len(lines) != 10 {
-		t.Fatalf("%d lines, want 10", len(lines))
+// Both panes open the start directory.
+func TestStart(t *testing.T) {
+	_, f := start(t, keymap.Default(), 60, 10)
+	if f.last(leftView) != "/home/me/src/bb" || f.last(rightView) != "/home/me/src/bb" {
+		t.Errorf("opened %v", f.opened)
 	}
-	for i, l := range lines {
-		if w := lipgloss.Width(l); w != 60 {
-			t.Errorf("line %d is %d cells wide: %q", i, w, l)
+}
+
+// Every line is as wide as the terminal at any size, and there are as many
+// as it is high.
+func TestEveryLineFillsTheWidth(t *testing.T) {
+	for _, size := range [][2]int{{100, 24}, {60, 10}, {40, 30}, {20, 5}, {9, 3}, {1, 1}, {200, 60}} {
+		m, f := start(t, keymap.Default(), size[0], size[1])
+		result(m, f, leftView, fixture()...)
+		lines := strings.Split(m.render(), "\n")
+		if len(lines) != size[1] {
+			t.Errorf("%v: %d lines", size, len(lines))
+		}
+		for i, l := range lines {
+			if w := lipgloss.Width(l); w != size[0] {
+				t.Errorf("%v: line %d is %d cells wide: %q", size, i, w, ansi.Strip(l))
+			}
 		}
 	}
-	plain := func(s string) string { return strings.TrimRight(ansi.Strip(s), " ") }
-	if got := plain(lines[0]); got != " bb  // ~/src" {
-		t.Errorf("header = %q", got)
-	}
-	if got := strings.TrimSpace(plain(lines[9])); got != "Q quit · ? keys" {
-		t.Errorf("status = %q", got)
-	}
-	if New(km, logging.Discard(), Settings{}).render() != "" {
+	m := New(newFakeEngine(), keymap.Default(), logging.Discard(), Settings{})
+	if m.render() != "" {
 		t.Error("drawn before the terminal's size is known")
+	}
+}
+
+// The cursor moves by the nav keys, and tab moves to the other pane.
+func TestMove(t *testing.T) {
+	m, _ := loaded(t)
+	press(m, "j", "j")
+	if got := cursorName(m, 0); got != "bin" {
+		t.Errorf("after j j: %q", got)
+	}
+	// The cursor is on the name as the disk has it, decomposed here.
+	press(m, "G")
+	if got := cursorName(m, 0); got != "\u304b\u3099\u304d\u3099.txt" {
+		t.Errorf("after G: %q", got)
+	}
+	press(m, "j")
+	if got := cursorName(m, 0); got != "\u304b\u3099\u304d\u3099.txt" {
+		t.Errorf("past the end: %q", got)
+	}
+	press(m, "g", "k")
+	if got := cursorName(m, 0); got != "docs" {
+		t.Errorf("past the top: %q", got)
+	}
+	press(m, "ctrl+d")
+	if m.panes[0].cursor == 0 {
+		t.Error("a page down did not move")
+	}
+	press(m, "tab", "j")
+	if m.active != 1 || cursorName(m, 1) != "src" {
+		t.Errorf("after tab j: pane %d on %q", m.active, cursorName(m, 1))
+	}
+}
+
+// enter opens the directory under the cursor; backspace goes up with the
+// cursor on the directory left.
+func TestEnterAndLeave(t *testing.T) {
+	m, f := loaded(t)
+	press(m, "j", "enter")
+	if f.last(leftView) != "/home/me/src/bb/src" {
+		t.Fatalf("opened %q", f.last(leftView))
+	}
+	if got := plainLines(m)[3]; !strings.Contains(got, "reading…") {
+		t.Errorf("while reading: %q", got)
+	}
+	result(m, f, leftView, file("main.go", 100))
+	if got := cursorName(m, 0); got != "main.go" {
+		t.Errorf("in src: %q", got)
+	}
+	press(m, "backspace")
+	if f.last(leftView) != "/home/me/src/bb" {
+		t.Fatalf("opened %q", f.last(leftView))
+	}
+	result(m, f, leftView, fixture()...)
+	if got := cursorName(m, 0); got != "src" {
+		t.Errorf("back up, the cursor is on %q", got)
+	}
+	if f.last(rightView) != "/home/me/src/bb" || len(f.opened[rightView]) != 1 {
+		t.Errorf("the other pane opened %v", f.opened[rightView])
+	}
+}
+
+// A file is not entered; a symbolic link is tried, and a directory that
+// cannot be read is left for the one the pane came from, saying why.
+func TestEnterFails(t *testing.T) {
+	m, f := loaded(t)
+	press(m, "G", "enter")
+	if len(f.opened[leftView]) != 1 {
+		t.Fatalf("a file was entered: %v", f.opened[leftView])
+	}
+	press(m, "g", "j", "j", "enter")
+	if f.last(leftView) != "/home/me/src/bb/bin" {
+		t.Fatalf("the link was not tried: %q", f.last(leftView))
+	}
+	failure(m, f, leftView, &fs.PathError{Op: "open", Path: "/home/me/src/bb/bin", Err: syscall.ENOTDIR})
+	if f.last(leftView) != "/home/me/src/bb" {
+		t.Fatalf("did not go back: %q", f.last(leftView))
+	}
+	result(m, f, leftView, fixture()...)
+	if got := cursorName(m, 0); got != "bin" {
+		t.Errorf("back, the cursor is on %q", got)
+	}
+	lines := plainLines(m)
+	if st := lines[len(lines)-1]; !strings.Contains(st, "bin: cannot read: not a directory") {
+		t.Errorf("status line: %q", st)
+	}
+}
+
+// A directory that fails to read where there is nowhere to go back to says
+// why in the pane.
+func TestUnreadableStart(t *testing.T) {
+	m, f := start(t, keymap.Default(), 80, 12)
+	failure(m, f, leftView, &fs.PathError{Op: "open", Path: "/x", Err: syscall.EACCES})
+	if got := plainLines(m)[3]; !strings.Contains(got, "cannot read: permission denied") {
+		t.Errorf("pane: %q", got)
+	}
+}
+
+// A result of an open left since is dropped.
+func TestOldResultsAreDropped(t *testing.T) {
+	m, f := loaded(t)
+	old := f.gens[leftView]
+	press(m, "enter")
+	m.Update(eventMsg{View: leftView, Gen: old, Listing: model.Listing{Entries: []model.Entry{file("stale", 1)}}})
+	if len(m.panes[0].rows()) != 0 || m.panes[0].loaded {
+		t.Errorf("an old result was shown: %+v", m.panes[0].rows())
+	}
+}
+
+// Once moved, the cursor stays on its file when rows come and go before
+// it; until then it stays on its row.
+func TestCursorFollowsTheName(t *testing.T) {
+	m, f := loaded(t)
+	es := fixture()
+	press(m, "j", "j", "j") // build.sh
+	result(m, f, leftView, append(es, dir("aaa"), file("AAA.txt", 1))...)
+	if got := cursorName(m, 0); got != "build.sh" {
+		t.Errorf("touched: the cursor is on %q", got)
+	}
+
+	// The right pane was not touched: its cursor keeps row 0.
+	result(m, f, rightView, append(es, dir("aaa"))...)
+	if got := cursorName(m, 1); got != "aaa" {
+		t.Errorf("untouched: the cursor is on %q", got)
+	}
+}
+
+// A file that goes away under the cursor stays, marked gone, until the
+// cursor leaves it.
+func TestGoneRow(t *testing.T) {
+	m, f := loaded(t)
+	press(m, "j", "j", "j") // build.sh
+	without := slices.DeleteFunc(fixture(), func(e model.Entry) bool { return e.Name == "build.sh" })
+	result(m, f, leftView, without...)
+	r, _ := m.panes[0].current()
+	if r.Name != "build.sh" || !r.gone {
+		t.Fatalf("the cursor is on %+v", r)
+	}
+	if got := plainLines(m)[2+4]; !strings.Contains(got, "build.sh (gone)") {
+		t.Errorf("row: %q", got)
+	}
+	press(m, "space")
+	if len(m.panes[0].marks) != 0 {
+		t.Error("a gone row was marked")
+	}
+	// Read again while still on it: it stays.
+	result(m, f, leftView, without...)
+	if r, _ := m.panes[0].current(); !r.gone {
+		t.Fatal("the gone row went while the cursor was on it")
+	}
+	press(m, "j")
+	if got := cursorName(m, 0); got != "photo.heic" {
+		t.Errorf("after leaving, the cursor is on %q", got)
+	}
+	if len(m.panes[0].rows()) != len(without) {
+		t.Errorf("the gone row stays: %d rows", len(m.panes[0].rows()))
+	}
+	// It comes back: no longer gone.
+	press(m, "k")
+	result(m, f, leftView, fixture()...)
+	if r, _ := m.panes[0].current(); r.gone || r.Name != "bin" {
+		t.Errorf("cursor on %+v", r)
+	}
+}
+
+// space marks and moves down; the bottom edge counts the marks and their
+// size, and marks of files gone are dropped.
+func TestMarks(t *testing.T) {
+	m, f := loaded(t)
+	press(m, "G", "k", "k", "k", "space", "space") // README.md, red^[[31m.txt
+	if got := len(m.panes[0].marks); got != 2 {
+		t.Fatalf("%d marks", got)
+	}
+	if got := plainLines(m)[16]; !strings.Contains(got, "2 marked 4.0K") {
+		t.Errorf("bottom edge: %q", got)
+	}
+	result(m, f, leftView, slices.DeleteFunc(fixture(), func(e model.Entry) bool { return e.Name == "README.md" })...)
+	if got := len(m.panes[0].marks); got != 1 {
+		t.Errorf("%d marks after one went", got)
+	}
+	press(m, "enter", "backspace")
+	if len(m.panes[0].marks) != 0 {
+		t.Error("marks kept in another directory")
+	}
+}
+
+// retry reads the active pane again.
+func TestRetry(t *testing.T) {
+	m, f := loaded(t)
+	press(m, "R")
+	if f.reloads != 1 {
+		t.Errorf("%d reloads", f.reloads)
+	}
+}
+
+// A name is shown with its control characters visible and in NFC, and the
+// cursor follows it by its name on the disk.
+func TestNamesAreShownSafely(t *testing.T) {
+	m, _ := loaded(t)
+	out := m.render()
+	if strings.Contains(out, "red\x1b[31m") {
+		t.Error("an escape sequence in a name reached the terminal")
+	}
+	text := ansi.Strip(out)
+	for _, want := range []string{"red^[[31m.txt", "がぎ.txt"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%q is not shown", want)
+		}
+	}
+}
+
+// Rows are directories first, then by name without regard to case.
+func TestOrder(t *testing.T) {
+	var got []string
+	for _, r := range rowsOf([]model.Entry{file("b", 0), file("A", 0), dir("z"), file("a", 0), dir("Y")}) {
+		got = append(got, r.Name)
+	}
+	if want := []string{"Y", "z", "A", "a", "b"}; !slices.Equal(got, want) {
+		t.Errorf("order = %v, want %v", got, want)
+	}
+}
+
+func TestThumbAt(t *testing.T) {
+	for _, tt := range []struct{ first, room, total, length, from, to int }{
+		{0, 10, 100, 8, 0, 1},
+		{90, 10, 100, 8, 7, 8},
+		{1, 10, 100, 8, 1, 2},
+		{89, 10, 100, 8, 6, 7},
+		{0, 10, 12, 8, 0, 7},
+		{2, 10, 12, 8, 1, 8},
+	} {
+		from, to := thumbAt(tt.first, tt.room, tt.total, tt.length)
+		if from != tt.from || to != tt.to {
+			t.Errorf("thumbAt(%d, %d, %d, %d) = %d, %d, want %d, %d", tt.first, tt.room, tt.total, tt.length, from, to, tt.from, tt.to)
+		}
 	}
 }
 
@@ -85,20 +442,177 @@ func TestTilde(t *testing.T) {
 	}
 }
 
+func TestHuman(t *testing.T) {
+	for n, want := range map[int64]string{0: "0B", 1023: "1023B", 1024: "1.0K", 1536: "1.5K", 31_000_000: "29.6M", 1 << 50: "1024.0T"} {
+		if got := human(n); got != want {
+			t.Errorf("human(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
 // A light background switches to the light theme.
 func TestBackground(t *testing.T) {
-	m := newModel(t, keymap.Default())
+	m, _ := loaded(t)
 	dark := m.render()
-	m.light = true
-	m.st = newStyles(m.palette())
+	m.Update(tea.BackgroundColorMsg{Color: lipgloss.Color("#ffffff")})
 	if m.render() == dark {
 		t.Error("the light theme draws as the dark one")
 	}
 	if m.Init() == nil {
-		t.Error("the background is not asked for when the themes differ")
+		t.Error("nothing is asked for at start")
 	}
-	m.set.ThemeLight = m.set.ThemeDark
-	if m.Init() != nil {
-		t.Error("the background is asked for when one theme is used on both")
+}
+
+// The log area shows the latest records as the file has them, without the
+// run's ID; a short terminal has none.
+func TestLogArea(t *testing.T) {
+	recs := logging.NewRecords(10, func() time.Time { return clock })
+	log := slog.New(recs.Handler(slog.LevelDebug)).With(logging.KeyRun, "r1")
+	for i := range 5 {
+		log.Info("read", logging.KeyDir, "/home/me/src", "n", i)
+	}
+	log.Warn("slow", logging.KeyErr, "timeout")
+	m, _ := loaded(t, func(s *Settings) { s.Records = recs })
+	text := strings.Join(plainLines(m), "\n")
+	if strings.Contains(text, "n=0") || strings.Contains(text, "n=1") || !strings.Contains(text, "n=2") {
+		t.Errorf("not the latest records:\n%s", text)
+	}
+	if !strings.Contains(text, "WARN  slow  err=timeout") || !strings.Contains(text, "dir=~/src") || strings.Contains(text, "r1") {
+		t.Errorf("a record is not as expected:\n%s", text)
+	}
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: logMinHeight - 1})
+	if strings.Contains(strings.Join(plainLines(m), "\n"), "WARN") {
+		t.Error("a short terminal shows the log area")
+	}
+}
+
+// The screen as drawn, characters and colors, in every theme.
+func TestGolden(t *testing.T) {
+	recs := logging.NewRecords(10, func() time.Time { return clock })
+	log := slog.New(recs.Handler(slog.LevelDebug))
+	log.Debug("read", logging.KeyDir, "/home/me/src/bb", "entries", 9)
+	log.Info("start", logging.KeyVersion, "dev")
+	log.Warn("not watched; polled", logging.KeyDir, "/home/me/src/bb")
+	log.Error("cannot read", logging.KeyErr, "permission denied")
+	withLog := func(s *Settings) { s.Records = recs; s.Trash = []string{"/usr/local/bin/gomi", "{paths}"} }
+
+	for _, name := range theme.Names() {
+		t.Run(name, func(t *testing.T) {
+			m, _ := loaded(t, withLog, func(s *Settings) { s.ThemeDark = name })
+			press(m, "j", "j", "j", "space", "space")
+			press(m, "tab", "G")
+			golden(t, "panes-"+name, m)
+		})
+	}
+	t.Run("light background", func(t *testing.T) {
+		m, _ := loaded(t, withLog)
+		m.Update(tea.BackgroundColorMsg{Color: lipgloss.Color("#eff1f5")})
+		golden(t, "panes-light", m)
+	})
+	t.Run("scrolled", func(t *testing.T) {
+		m, f := start(t, keymap.Default(), 80, 16)
+		var es []model.Entry
+		for i := range 40 {
+			es = append(es, file("file-"+strconv.Itoa(100+i)+".txt", int64(i*1000)))
+		}
+		result(m, f, leftView, es...)
+		failure(m, f, rightView, &fs.PathError{Op: "open", Path: "/x", Err: syscall.EACCES})
+		press(m, "ctrl+d", "ctrl+d")
+		golden(t, "scrolled", m)
+	})
+	t.Run("gone", func(t *testing.T) {
+		m, f := loaded(t)
+		press(m, "j", "j", "j")
+		result(m, f, leftView, slices.DeleteFunc(fixture(), func(e model.Entry) bool { return e.Name == "build.sh" })...)
+		golden(t, "gone", m)
+	})
+}
+
+func golden(t *testing.T, name string, m *Model) {
+	t.Helper()
+	got := normalize(t, m.render())
+	path := filepath.Join("testdata", name+".golden")
+	if *update {
+		if err := os.MkdirAll("testdata", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%v (run go test ./internal/tui -update)", err)
+	}
+	if !sameView(got, string(want)) {
+		t.Errorf("%s differs from %s (run go test ./internal/tui -update to accept):\n%s", name, path, got)
+	}
+}
+
+// No text box takes typing yet, so the terminal's cursor is hidden: an
+// input method would show what is composed wherever it stands.
+func TestNoCursorWhileNothingIsTyped(t *testing.T) {
+	m, _ := loaded(t)
+	if c := m.View().Cursor; c != nil {
+		t.Errorf("cursor at %+v", c)
+	}
+}
+
+// inputPackages make text boxes that draw a cursor of their own unless
+// told not to.
+var inputPackages = map[string]bool{
+	"charm.land/bubbles/v2/textarea":  true,
+	"charm.land/bubbles/v2/textinput": true,
+}
+
+// TestTextBoxesFromNewInput fails on a text box made, or its cursor
+// changed, outside newInput, the one place to make them, which leaves the
+// cursor to the terminal: a box that draws its own makes an input method
+// show the text being composed away from it.
+func TestTextBoxesFromNewInput(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := gotoken.NewFileSet()
+	for _, path := range files {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := map[string]bool{}
+		for _, im := range f.Imports {
+			p, _ := strconv.Unquote(im.Path.Value)
+			if !inputPackages[p] {
+				continue
+			}
+			name := p[strings.LastIndex(p, "/")+1:]
+			if im.Name != nil {
+				name = im.Name.Name
+			}
+			names[name] = true
+		}
+		for _, decl := range f.Decls {
+			if fd, ok := decl.(*ast.FuncDecl); ok && fd.Recv == nil && fd.Name.Name == "newInput" {
+				continue
+			}
+			ast.Inspect(decl, func(n ast.Node) bool {
+				sel, ok := n.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				if x, ok := sel.X.(*ast.Ident); ok && names[x.Name] && sel.Sel.Name == "New" {
+					t.Errorf("%s: a text box is made with newInput", fset.Position(n.Pos()))
+				}
+				if sel.Sel.Name == "SetVirtualCursor" {
+					t.Errorf("%s: only newInput sets where a text box's cursor is drawn", fset.Position(n.Pos()))
+				}
+				return true
+			})
+		}
 	}
 }

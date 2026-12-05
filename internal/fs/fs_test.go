@@ -152,3 +152,25 @@ func itoa(i int) string {
 	}
 	return string(b)
 }
+
+// A watched directory tells of an entry made in it, and of nothing once
+// stopped.
+func TestWatch(t *testing.T) {
+	dir := t.TempDir()
+	changes, stop, err := Disk{}.Watch(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "new"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-changes:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no change told")
+	}
+	stop()
+	if _, _, err := (Disk{}).Watch(filepath.Join(dir, "none"), 0); err == nil {
+		t.Error("a directory that is not there was watched")
+	}
+}

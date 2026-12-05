@@ -1,21 +1,40 @@
 // Package tui is bb's screen. It reads keys by action through the keymap,
-// draws in the theme's colors alone, and writes what it does to the log,
-// never to the terminal it draws on.
+// draws in the theme's colors alone, and asks the engine for every
+// directory it shows: it never reads the disk itself, so a slow volume
+// cannot stop it. What it does goes to the log, never to the terminal it
+// draws on.
 package tui
 
 import (
 	"context"
 	"log/slog"
-	"strings"
+	"path/filepath"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
+	"github.com/babarot/bb/internal/engine"
+	"github.com/babarot/bb/internal/logging"
+	"github.com/babarot/bb/internal/name"
 	"github.com/babarot/bb/internal/theme"
 	"github.com/babarot/bb/internal/tui/keymap"
+	"github.com/babarot/bb/internal/tui/statusline"
 )
 
-// Settings are what the screen takes from the config file.
+// Engine is what the screen asks for directories. internal/app gives the
+// real one; tests give one that answers at once.
+type Engine interface {
+	// Open shows the directory at path in v, and returns the generation
+	// of the results to come.
+	Open(v engine.View, path string) uint64
+	// Reload reads v's directory again.
+	Reload(v engine.View)
+	// Events is where the results come.
+	Events() <-chan engine.Event
+}
+
+// Settings are what the screen takes from the config file and the
+// environment.
 type Settings struct {
 	// ThemeDark and ThemeLight are the themes for a dark and a light
 	// terminal background.
@@ -25,13 +44,38 @@ type Settings struct {
 	// Home is the home directory, which the screen writes as ~; none
 	// when it is empty.
 	Home string
+	// Trash is the trash command of the config file, to say on the
+	// status line whether there is one.
+	Trash []string
+	// Records are the log's records the log area shows; none when nil.
+	Records *logging.Records
+	// Location is the time zone times are shown in; time.Local when nil.
+	Location *time.Location
+	// Now is the clock of the status line; time.Now when nil.
+	Now func() time.Time
 }
+
+// The views of the engine the two panes are.
+const (
+	leftView  engine.View = 0
+	rightView engine.View = 1
+)
 
 // Model is the screen's state.
 type Model struct {
+	eng Engine
 	km  keymap.Map
 	log *slog.Logger
 	set Settings
+	loc *time.Location
+	now func() time.Time
+
+	panes  [2]*pane
+	active int
+	line   statusline.Line
+	// due is when the status line is next drawn again by time alone; zero
+	// when no tick is coming.
+	due time.Time
 
 	width, height int
 	// light is true once the terminal says its background is light.
@@ -40,24 +84,63 @@ type Model struct {
 }
 
 // New makes the screen.
-func New(km keymap.Map, log *slog.Logger, set Settings) *Model {
-	m := &Model{km: km, log: log, set: set}
+func New(eng Engine, km keymap.Map, log *slog.Logger, set Settings) *Model {
+	m := &Model{eng: eng, km: km, log: log, set: set, loc: set.Location, now: set.Now}
+	if m.loc == nil {
+		m.loc = time.Local
+	}
+	if m.now == nil {
+		m.now = time.Now
+	}
+	m.panes = [2]*pane{newPane(leftView), newPane(rightView)}
 	m.st = newStyles(m.palette())
 	return m
 }
 
 // Run shows the screen until it quits.
-func Run(ctx context.Context, km keymap.Map, log *slog.Logger, set Settings) error {
-	_, err := tea.NewProgram(New(km, log, set), tea.WithContext(ctx)).Run()
+func Run(ctx context.Context, eng Engine, km keymap.Map, log *slog.Logger, set Settings) error {
+	_, err := tea.NewProgram(New(eng, km, log, set), tea.WithContext(ctx)).Run()
 	return err
 }
 
-// Init asks for the terminal's background when it decides the theme.
+// eventMsg is a result of the engine.
+type eventMsg engine.Event
+
+// logMsg says the log has a new record.
+type logMsg struct{}
+
+// tickMsg comes when the status line may change by time alone.
+type tickMsg time.Time
+
+// Init opens the start directory in both panes, and listens to the engine
+// and the log.
 func (m *Model) Init() tea.Cmd {
-	if m.set.ThemeDark != m.set.ThemeLight {
-		return tea.RequestBackgroundColor
+	for _, p := range m.panes {
+		p.open(m.eng, m.set.Dir, "", "")
 	}
-	return nil
+	cmds := []tea.Cmd{m.listen(), m.watchLog()}
+	if m.set.ThemeDark != m.set.ThemeLight {
+		cmds = append(cmds, tea.RequestBackgroundColor)
+	}
+	return tea.Batch(cmds...)
+}
+
+// listen waits for the engine's next result.
+func (m *Model) listen() tea.Cmd {
+	ch := m.eng.Events()
+	return func() tea.Msg { return eventMsg(<-ch) }
+}
+
+// watchLog waits for the log's next record.
+func (m *Model) watchLog() tea.Cmd {
+	if m.set.Records == nil {
+		return nil
+	}
+	ch := m.set.Records.Changed()
+	return func() tea.Msg {
+		<-ch
+		return logMsg{}
+	}
 }
 
 // Update handles a message.
@@ -68,118 +151,65 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.BackgroundColorMsg:
 		m.light = !msg.IsDark()
 		m.st = newStyles(m.palette())
+	case eventMsg:
+		m.event(engine.Event(msg))
+		return m, tea.Batch(m.listen(), m.tick())
+	case logMsg:
+		return m, m.watchLog()
+	case tickMsg:
+		m.due = time.Time{}
+		return m, m.tick()
 	case tea.KeyPressMsg:
-		return m, m.key(msg.String())
+		cmd := m.key(msg.String())
+		return m, tea.Batch(cmd, m.tick())
 	}
 	return m, nil
 }
 
-// key handles a key press, as Bubble Tea writes it.
-func (m *Model) key(k string) tea.Cmd {
-	switch {
-	case k == keymap.Interrupt, m.km.Matches("quit", k):
-		m.log.Debug("quit", "key", k)
-		return tea.Quit
+// event takes a result of the engine to the pane it is for. A directory
+// that could not be entered is told of, and left for the one the pane came
+// from.
+func (m *Model) event(ev engine.Event) {
+	for _, p := range m.panes {
+		if p.view != ev.View {
+			continue
+		}
+		ok, failed := p.apply(ev)
+		if !ok || failed == nil {
+			return
+		}
+		m.line.Fail(m.now(), name.Display(filepath.Base(p.path))+": "+readError(failed))
+		p.open(m.eng, p.from, filepath.Base(p.path), "")
 	}
-	return nil
 }
 
-// View draws the screen.
+// tick asks to be woken when the status line may change by time alone.
+func (m *Model) tick() tea.Cmd {
+	due := m.line.Due(m.now())
+	if due.IsZero() || (!m.due.IsZero() && !due.Before(m.due)) {
+		return nil
+	}
+	m.due = due
+	return tea.Tick(due.Sub(m.now()), func(t time.Time) tea.Msg { return tickMsg(t) })
+}
+
+// View draws the screen. No text box takes typing yet, so the terminal's
+// cursor stays hidden.
 func (m *Model) View() tea.View {
 	v := tea.NewView(m.render())
 	v.AltScreen = true
 	return v
 }
 
-// render draws the screen: the header, the empty body, and the status
-// line, each line as wide as the terminal.
-func (m *Model) render() string {
-	if m.width == 0 || m.height == 0 {
-		return ""
-	}
-	lines := make([]string, m.height)
-	lines[0] = m.header()
-	for i := 1; i < m.height-1; i++ {
-		lines[i] = m.st.base.Width(m.width).Render("")
-	}
-	if m.height > 1 {
-		lines[m.height-1] = m.status()
-	}
-	return strings.Join(lines, "\n")
-}
-
-// header is the first line: bb's name, and the directory the panes start in.
-func (m *Model) header() string {
-	name := m.st.name.Render(" bb ")
-	rest := m.st.dim.Render(" // ") + m.st.text.Render(tilde(m.set.Dir, m.set.Home))
-	return fill(m.st.base, name+rest, m.width)
-}
-
-// status is the last line: how to quit and how to see the keys.
-func (m *Model) status() string {
-	quit := m.km.Keys("quit")
-	help := m.km.Keys("help")
-	var parts []string
-	if len(quit) > 0 {
-		parts = append(parts, m.st.key.Render(quit[0])+m.st.label.Render(" quit"))
-	}
-	if len(help) > 0 {
-		parts = append(parts, m.st.key.Render(help[0])+m.st.label.Render(" keys"))
-	}
-	right := strings.Join(parts, m.st.dim.Render(" · ")) + m.st.base.Render(" ")
-	pad := max(m.width-lipgloss.Width(right), 0)
-	return fill(m.st.base, m.st.base.Width(pad).Render("")+right, m.width)
-}
-
-// tilde is path with home written as ~, as the screen shows a path.
-func tilde(path, home string) string {
-	if home == "" || home == "/" {
-		return path
-	}
-	if path == home {
-		return "~"
-	}
-	if rest, ok := strings.CutPrefix(path, home+"/"); ok {
-		return "~/" + rest
-	}
-	return path
-}
-
-// fill pads or cuts s, a styled line, to width cells.
-func fill(base lipgloss.Style, s string, width int) string {
-	if w := lipgloss.Width(s); w < width {
-		return s + base.Width(width-w).Render("")
-	}
-	return lipgloss.NewStyle().MaxWidth(width).Render(s)
-}
-
 // palette is the theme for the terminal's background.
 func (m *Model) palette() theme.Palette {
-	name := m.set.ThemeDark
+	n := m.set.ThemeDark
 	if m.light {
-		name = m.set.ThemeLight
+		n = m.set.ThemeLight
 	}
-	p, ok := theme.Get(name)
+	p, ok := theme.Get(n)
 	if !ok {
 		p, _ = theme.Get(theme.DefaultDark)
 	}
 	return p
-}
-
-// styles are the palette's colors given their uses on the screen.
-type styles struct {
-	base, name, text, dim, key, label lipgloss.Style
-}
-
-func newStyles(p theme.Palette) styles {
-	c := lipgloss.Color
-	base := lipgloss.NewStyle().Background(c(p.Base)).Foreground(c(p.Text))
-	return styles{
-		base:  base,
-		name:  base.Foreground(c(p.Blue)).Background(c(p.Surface0)).Bold(true),
-		text:  base.Foreground(c(p.Subtext1)),
-		dim:   base.Foreground(c(p.Dim)),
-		key:   base.Foreground(c(p.Blue)).Bold(true),
-		label: base.Foreground(c(p.Overlay)),
-	}
 }
