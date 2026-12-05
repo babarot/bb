@@ -84,6 +84,19 @@ func (m *Model) click(x, y int) tea.Cmd {
 		}
 		return m.popupClick(lx, ly)
 	}
+	switch id {
+	case layerViewer, layerPreview:
+		// The scrollbar is the last column inside the frame.
+		s, w := m.viewerScroller, m.width
+		if id == layerPreview {
+			_, _, pw, _ := m.previewBox()
+			s, w = m.previewScroller, pw
+		}
+		if lx == w-2 && ly >= 1 {
+			m.scrollbarClick(s(), ly-1, y)
+		}
+		return nil
+	}
 	for i, pid := range layerPanes {
 		if id == pid {
 			return m.paneClick(i, lx, ly)
@@ -169,6 +182,15 @@ func (m *Model) wheel(x, y, d int) {
 				s.set(s.first + d)
 			}
 		}
+		return
+	}
+	switch id {
+	case layerViewer:
+		m.scrollViewer(d)
+		return
+	case layerPreview:
+		s := m.previewScroller()
+		s.set(s.first + d)
 		return
 	}
 	for i, pid := range layerPanes {

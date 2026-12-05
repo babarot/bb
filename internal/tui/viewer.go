@@ -74,9 +74,8 @@ func (m *Model) viewerKey(k string) tea.Cmd {
 
 // scrollViewer moves the viewer by d lines, within its text.
 func (m *Model) scrollViewer(d int) {
-	v := m.view
-	total := len(m.viewerLines(v))
-	v.top = max(0, min(v.top+d, total-m.viewerRoom()))
+	s := m.viewerScroller()
+	s.set(s.first + d)
 }
 
 // closeViewer closes the viewer; its image is taken away.

@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -244,3 +245,40 @@ func short(seqs []string) []string {
 }
 
 func kittyOptions(id int) kitty.Options { return kitty.Options{ID: id} }
+
+// The wheel and the scrollbar scroll the preview and the viewer.
+func TestPreviewMouse(t *testing.T) {
+	m, f := loaded(t)
+	var text strings.Builder
+	for i := range 100 {
+		text.WriteString("line " + strconv.Itoa(i) + "\n")
+	}
+	f.files = map[string][]byte{"/home/me/src/bb/README.md": []byte(text.String())}
+	press(m, "v", "G", "k", "k", "k")
+	settle(m)
+	px, py, pw, ph := m.previewBox()
+	m.render()
+	m.mouse(tea.MouseWheelMsg{X: px + 5, Y: py + 3, Button: tea.MouseWheelDown})
+	if m.preview.top == 0 || m.active != 0 {
+		t.Errorf("the wheel did not scroll the preview: top %d", m.preview.top)
+	}
+	// The bottom arrow of the scrollbar.
+	top := m.preview.top
+	click(m, px+pw-2, py+ph-2)
+	if m.preview.top != top+1 {
+		t.Errorf("↓ did not scroll: %d, was %d", m.preview.top, top)
+	}
+	press(m, "enter")
+	settle(m)
+	m.render() // as the program draws after each message
+	m.mouse(tea.MouseWheelMsg{X: 10, Y: 5, Button: tea.MouseWheelDown})
+	if m.view.top == 0 {
+		t.Error("the wheel did not scroll the viewer")
+	}
+	click(m, m.width-2, 2) // ↑
+	click(m, m.width-2, 2)
+	click(m, m.width-2, 2)
+	if m.view.top != 0 {
+		t.Errorf("↑ did not scroll the viewer: %d", m.view.top)
+	}
+}

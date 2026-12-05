@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -107,6 +108,19 @@ func TestImages(t *testing.T) {
 	ph := Placeholders(0x123456, 4, 2)
 	if len(ph) != 2 || ansi.StringWidth(ph[0]) != 4 || !strings.HasPrefix(ph[0], "\x1b[38;2;18;52;86m") {
 		t.Errorf("placeholders %q", ph)
+	}
+}
+
+// A long thin image is drawn without taking memory in step with its
+// length.
+func TestHalfBlocksThin(t *testing.T) {
+	img := image.NewGray(image.Rect(0, 0, 1, 4<<20))
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	HalfBlocks(img, 10, 10)
+	runtime.ReadMemStats(&after)
+	if grew := after.TotalAlloc - before.TotalAlloc; grew > 16<<20 {
+		t.Errorf("allocated %d MiB", grew>>20)
 	}
 }
 

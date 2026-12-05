@@ -58,9 +58,12 @@ func HalfBlocks(img image.Image, w, h int) []string {
 	b := img.Bounds()
 	cols, rows := Cells(b.Dx(), b.Dy(), max(1, w), max(1, h), halfCell)
 	dst := image.NewNRGBA(image.Rect(0, 0, cols*halfCell.X, rows*halfCell.Y))
-	// CatmullRom keeps thin lines that ApproxBiLinear drops, but reads
-	// every pixel of a large image: it scales only the last 4 times.
-	if mid := dst.Bounds().Size().Mul(4); b.Dx() > mid.X && b.Dy() > mid.Y {
+	// CatmullRom keeps thin lines that ApproxBiLinear drops, but takes
+	// memory in step with the source's size along each axis: it scales
+	// only the last 4 times, from an image no larger than that on either
+	// axis.
+	if mid := dst.Bounds().Size().Mul(4); b.Dx() > mid.X || b.Dy() > mid.Y {
+		mid = image.Pt(min(b.Dx(), mid.X), min(b.Dy(), mid.Y))
 		m := image.NewNRGBA(image.Rectangle{Max: mid})
 		draw.ApproxBiLinear.Scale(m, m.Bounds(), img, b, draw.Src, nil)
 		img, b = m, m.Bounds()

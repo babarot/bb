@@ -55,6 +55,10 @@ type shown struct {
 	text      []string
 	textLight bool
 	textReady bool
+	// blocks caches the image in half blocks, for the cells it was drawn
+	// in: drawing reads every pixel, and the screen is drawn often.
+	blocks     []string
+	blocksRoom image.Point
 }
 
 // lines are what s shows as text: highlighted text, or a hex dump.
@@ -85,6 +89,8 @@ type previewState struct {
 	want string
 	cur  *shown
 	slot imageSlot
+	// top is the first line shown, for the wheel and the scrollbar.
+	top int
 }
 
 // peekedMsg is a file's head, read for a preview (gen) or the viewer.
@@ -145,6 +151,7 @@ func (m *Model) syncPreview() tea.Cmd {
 			pv.want = path
 			pv.gen++
 			pv.cur = nil
+			pv.top = 0
 			if path != "" {
 				cmds = append(cmds, m.peek(path, size, previewHead, pv.gen, false))
 			}
@@ -231,7 +238,8 @@ func (m *Model) drawPreview(w, h int) []string {
 		title = name.Display(filepath.Base(pv.cur.path))
 		body = m.shownBody(pv.cur, &pv.slot, w-3, h-2)
 	}
-	return m.framed(title, body, w, h, false, 0)
+	pv.top = max(0, min(pv.top, len(body)-(h-2)))
+	return m.framed(title, body, w, h, false, pv.top)
 }
 
 // shownBody is what s shows in w by h cells: an image with a line under
@@ -259,7 +267,11 @@ func (m *Model) shownBody(s *shown, slot *imageSlot, w, h int) []string {
 		case m.kitty:
 			lines = []string{m.st.label.Render("drawing…")}
 		default:
-			lines = preview.HalfBlocks(s.img, w, max(h-1, 1))
+			room := image.Pt(w, max(h-1, 1))
+			if s.blocks == nil || s.blocksRoom != room {
+				s.blocks, s.blocksRoom = preview.HalfBlocks(s.img, room.X, room.Y), room
+			}
+			lines = s.blocks
 		}
 		return append(lines, info)
 	}
@@ -494,4 +506,35 @@ func (m *Model) viewSlot() *imageSlot {
 		return nil
 	}
 	return &m.view.slot
+}
+
+// previewLines are the lines of the preview's body, for its scroller.
+func (m *Model) previewLines() int {
+	pv := &m.preview
+	if pv.cur == nil || pv.cur.err != nil || pv.cur.kind == preview.KindImage {
+		return 0
+	}
+	n := len(m.shownLines(pv.cur))
+	if pv.cur.kind == preview.KindBinary {
+		n++
+	}
+	return n
+}
+
+// previewScroller is the preview's body as a scroller.
+func (m *Model) previewScroller() scroller {
+	_, _, _, h := m.previewBox()
+	room := max(h-2, 0)
+	total := m.previewLines()
+	return scroller{first: m.preview.top, room: room, total: total, set: func(first int) {
+		m.preview.top = max(0, min(first, total-room))
+	}}
+}
+
+// viewerScroller is the viewer's text as a scroller.
+func (m *Model) viewerScroller() scroller {
+	room := m.viewerRoom()
+	return scroller{first: m.view.top, room: room, total: len(m.viewerLines(m.view)), set: func(first int) {
+		m.view.top = max(0, min(first, len(m.viewerLines(m.view))-room))
+	}}
 }
