@@ -147,7 +147,9 @@ func commitOverPlaceholder(from, to string, dir bool) error {
 	if err != nil || !identityOf(fi).Unchanged(made) || !empty(to, dir) {
 		return &os.LinkError{Op: "rename", Old: from, New: to, Err: iofs.ErrExist}
 	}
-	if err := os.Rename(from, to); err != nil {
+	// rename(2), not os.Rename, which refuses any directory at to before
+	// the system is asked, empty or not.
+	if err := unix.Rename(from, to); err != nil {
 		unmake()
 		return classify("rename", from, to, err)
 	}

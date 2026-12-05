@@ -791,6 +791,10 @@ func (j *jobRun) replace(tmp, dst string, dstWas model.Identity, source bool) (b
 		}
 		kept := j.oldName(dst)
 		if cerr := fsys.Commit(tmp, kept); cerr != nil {
+			if uerr := j.unsure(cerr); isUnsure(uerr) {
+				j.note("%s now has the new content; what it replaced was not the file you chose, and is at %s or %s", dst, tmp, kept)
+				return false, uerr
+			}
 			kept = tmp
 		}
 		j.note("%s now has the new content; what it replaced was not the file you chose, and is kept as %s", dst, kept)
@@ -942,6 +946,11 @@ func (j *jobRun) renameInto(src, dstDir string, depth int) error {
 	dst := filepath.Join(dstDir, name)
 	j.update(false, func(s *Job) { s.Current = src })
 	for {
+		// A name taken between the check and the commit sends it round
+		// again; a stop still ends it.
+		if j.ctx.Err() != nil {
+			return errStopped
+		}
 		sid, err := fsys.Identify(src)
 		if err != nil {
 			return err

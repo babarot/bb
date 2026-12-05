@@ -344,16 +344,28 @@ func TestCommitByLink(t *testing.T) {
 	if _, err := os.Lstat(a); !errors.Is(err, iofs.ErrNotExist) || read(t, c) != "a" {
 		t.Error("not moved by a link")
 	}
-	// A directory takes an empty placeholder, and a link is renamed.
+	// A directory takes an empty directory as placeholder, and is
+	// renamed over it.
 	d := filepath.Join(dir, "d")
 	if err := os.Mkdir(d, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	_ = (Disk{}).Commit(d, filepath.Join(dir, "e"))
-	if _, err := os.Lstat(d); err != nil {
-		if _, err := os.Lstat(filepath.Join(dir, "e")); err != nil {
-			t.Error("the directory is lost")
-		}
+	write(t, filepath.Join(d, "in"), "in")
+	if err := (Disk{}).Commit(d, filepath.Join(dir, "e")); err != nil {
+		t.Fatalf("directory: %v", err)
+	}
+	if read(t, filepath.Join(dir, "e", "in")) != "in" {
+		t.Error("the directory was not moved")
+	}
+	// Nor over a directory that is there.
+	if err := os.Mkdir(d, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Disk{}).Commit(d, filepath.Join(dir, "e")); !errors.Is(err, iofs.ErrExist) {
+		t.Fatalf("onto e: %v", err)
+	}
+	if read(t, filepath.Join(dir, "e", "in")) != "in" {
+		t.Error("a directory was replaced")
 	}
 }
 
