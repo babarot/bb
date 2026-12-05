@@ -1,0 +1,266 @@
+// Package app puts bb together: it reads the flags and the config file,
+// opens the log, makes the keymap and starts the screen. Nothing below it
+// reads flags or the environment, or keeps state in a package variable;
+// what each part needs is made here and passed down.
+package app
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/babarot/bb/internal/config"
+	"github.com/babarot/bb/internal/logging"
+	"github.com/babarot/bb/internal/tui"
+	"github.com/babarot/bb/internal/tui/keymap"
+)
+
+// Version is bb's version, set when a release is built.
+var Version = "dev"
+
+// LevelEnv names the environment variable that sets the log level, below
+// --debug and above the config file.
+const LevelEnv = "BB_LOG_LEVEL"
+
+const usage = `bb is a two-pane file manager for the terminal.
+
+Usage:
+  bb [flags] [directory]
+  bb config reference    print every setting at its default
+
+Config: %s
+Log:    %s
+
+Flags:
+`
+
+// Run runs bb with args, the command line without the program's name, and
+// returns the exit code.
+func Run(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("bb", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintf(fs.Output(), usage, config.TildePath(config.Path()), config.TildePath(logging.DefaultPath()))
+		fs.PrintDefaults()
+	}
+	debug := fs.Bool("debug", false, "log at debug level (also "+LevelEnv+"=debug)")
+	cfgPath := fs.String("config", config.Path(), "the config file")
+	showVersion := fs.Bool("version", false, "print the version")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if *showVersion {
+		fmt.Fprintln(stdout, "bb", Version)
+		return 0
+	}
+	if fs.Arg(0) == "config" {
+		return configCommand(fs.Args()[1:], stdout, stderr)
+	}
+	if fs.NArg() > 1 {
+		fmt.Fprintln(stderr, "bb: one directory at most")
+		return 2
+	}
+	return start(fs.Arg(0), *cfgPath, *debug, stderr)
+}
+
+// configCommand runs bb config: only reference so far.
+func configCommand(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 1 || args[0] != "reference" {
+		fmt.Fprintln(stderr, "bb: usage: bb config reference")
+		return 2
+	}
+	fmt.Fprint(stdout, config.Manual(KeysManual()))
+	return 0
+}
+
+// start opens the log, reads the config file and runs the screen.
+func start(dir, cfgPath string, debug bool, stderr io.Writer) int {
+	level := new(slog.LevelVar)
+	recs := logging.NewRecords(0, nil)
+	log, closeLog, err := logging.Open(logging.Options{Level: level, Records: recs})
+	if err != nil {
+		fmt.Fprintf(stderr, "bb: open the log file: %v\n", err)
+		return 1
+	}
+	defer closeLog.Close()
+	log = log.With(logging.KeyRun, logging.NewID())
+
+	cfg, km, err := setup(cfgPath, debug, os.Getenv(LevelEnv), level)
+	if err != nil {
+		log.Error("setup failed", logging.KeyErr, err.Error())
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	dir, err = startDir(dir)
+	if err != nil {
+		fmt.Fprintf(stderr, "bb: %v\n", err)
+		return 1
+	}
+	log.Info("start", logging.KeyVersion, Version, "config", cfgPath, logging.KeyDir, dir, "log_level", level.Level().String())
+	err = tui.Run(context.Background(), km, log, tui.Settings{ThemeDark: cfg.Theme.Dark, ThemeLight: cfg.Theme.Light, Dir: config.TildePath(dir)})
+	if err != nil {
+		log.Error("the screen stopped", logging.KeyErr, err.Error())
+		fmt.Fprintf(stderr, "bb: %v\n", err)
+		return 1
+	}
+	log.Info("quit")
+	return 0
+}
+
+// setup reads the config file at path, writing the first-run file when
+// there is none, makes the keymap from it, and sets level: debug wins,
+// then env (BB_LOG_LEVEL), then the file.
+func setup(path string, debug bool, env string, level *slog.LevelVar) (config.File, keymap.Map, error) {
+	if path == config.Path() {
+		if err := config.WriteTemplate(path); err != nil {
+			return config.File{}, keymap.Map{}, fmt.Errorf("bb: write the config file: %w", err)
+		}
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		return config.File{}, keymap.Map{}, err
+	}
+	km, ps := keys(cfg.Keys)
+	if len(ps) > 0 {
+		return config.File{}, keymap.Map{}, config.Report(path, ps)
+	}
+	l, err := logLevel(debug, env, cfg.Log.Level)
+	if err != nil {
+		return config.File{}, keymap.Map{}, err
+	}
+	level.Set(l)
+	return cfg, km, nil
+}
+
+// logLevel is the log level: debug wins, then env, then the file's.
+func logLevel(debug bool, env, file string) (slog.Level, error) {
+	if debug {
+		return slog.LevelDebug, nil
+	}
+	if strings.TrimSpace(env) != "" {
+		l, err := logging.ParseLevel(env)
+		if err != nil {
+			return 0, fmt.Errorf("bb: %s: %w", LevelEnv, err)
+		}
+		return l, nil
+	}
+	return logging.ParseLevel(file)
+}
+
+// keys makes the keymap from what [keys] sets, every mistake as a problem
+// of the config file.
+func keys(set map[string]config.KeyList) (keymap.Map, config.Problems) {
+	var ps config.Problems
+	keys := map[string][]string{}
+	for name, kl := range set {
+		if kl.Err != nil {
+			ps = append(ps, config.Problem{Key: []string{"keys", name}, Index: -1, Message: fmt.Sprintf("keys.%s %v", name, kl.Err)})
+			continue
+		}
+		keys[name] = kl.Keys
+	}
+	km, kps := keymap.Apply(keymap.Default(), keys)
+	for _, p := range kps {
+		ps = append(ps, config.Problem{Key: []string{"keys", p.Action}, Index: p.Index, AtKey: p.AtKey, Message: p.Message})
+	}
+	if len(ps) > 0 {
+		return keymap.Map{}, ps
+	}
+	return km, nil
+}
+
+// startDir is the directory the panes start in: dir, or the working
+// directory when it is empty.
+func startDir(dir string) (string, error) {
+	if dir == "" {
+		return os.Getwd()
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	fi, err := os.Stat(abs)
+	if err != nil {
+		return "", err
+	}
+	if !fi.IsDir() {
+		return "", fmt.Errorf("%s is not a directory", dir)
+	}
+	return abs, nil
+}
+
+// scopeWords are the scopes as the manual and the reference name them.
+var scopeWords = map[keymap.Scope]string{
+	keymap.ScopeGlobal:   "everywhere",
+	keymap.ScopeNav:      "moving, everywhere",
+	keymap.ScopePane:     "in a pane",
+	keymap.ScopePopup:    "in a popup that lists things",
+	keymap.ScopeConfirm:  "in a popup that asks yes or no",
+	keymap.ScopeConflict: "when a job finds a file already there",
+	keymap.ScopeInput:    "in a text box",
+}
+
+// KeysManual is the [keys] part of the manual: every action at its default
+// keys, commented out, scope by scope.
+func KeysManual() string {
+	var b strings.Builder
+	scope := keymap.Scope("")
+	for _, d := range keymap.Defaults {
+		if d.Scope != scope {
+			if scope != "" {
+				b.WriteString("#\n")
+			}
+			scope = d.Scope
+			fmt.Fprintf(&b, "# %s:\n", scopeWords[scope])
+		}
+		fmt.Fprintf(&b, "# %s = %s\n", d.Action, keysValue(d.Keys))
+	}
+	return b.String()
+}
+
+// KeysReference is the [keys] part of the reference page: every action
+// with its default keys, scope by scope, as Markdown tables.
+func KeysReference() string {
+	var b strings.Builder
+	scope := keymap.Scope("")
+	for _, d := range keymap.Defaults {
+		if d.Scope != scope {
+			scope = d.Scope
+			fmt.Fprintf(&b, "\n### %s\n\n| Action | Keys | Does |\n|---|---|---|\n", capitalize(scopeWords[scope]))
+		}
+		ks := make([]string, len(d.Keys))
+		for i, k := range d.Keys {
+			ks[i] = "`" + k + "`"
+		}
+		fmt.Fprintf(&b, "| `%s` | %s | %s |\n", d.Action, strings.Join(ks, ", "), d.Help)
+	}
+	return strings.TrimPrefix(b.String(), "\n")
+}
+
+func keysValue(keys []string) string {
+	if len(keys) == 1 {
+		return fmt.Sprintf("%q", keys[0])
+	}
+	q := slices.Clone(keys)
+	for i, k := range q {
+		q[i] = fmt.Sprintf("%q", k)
+	}
+	return "[" + strings.Join(q, ", ") + "]"
+}
+
+func capitalize(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}

@@ -1,0 +1,146 @@
+package app
+
+import (
+	"bytes"
+	"flag"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/babarot/bb/internal/config"
+)
+
+var update = flag.Bool("update", false, "rewrite docs/reference/configuration.md")
+
+const referencePath = "../../docs/reference/configuration.md"
+
+// The reference page is made from the settings and the keymap; it is
+// rewritten with -update.
+func TestReference(t *testing.T) {
+	want := config.Reference(KeysReference())
+	if *update {
+		if err := os.WriteFile(referencePath, []byte(want), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	got, err := os.ReadFile(referencePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("%s differs from the settings; run go test ./internal/app -run TestReference -update", referencePath)
+	}
+}
+
+func TestRunCommands(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := Run([]string{"--version"}, &out, &errOut); code != 0 || out.String() != "bb dev\n" {
+		t.Errorf("--version: %d %q", code, out.String())
+	}
+	out.Reset()
+	if code := Run([]string{"config", "reference"}, &out, &errOut); code != 0 ||
+		!strings.Contains(out.String(), "# [trash]") || !strings.Contains(out.String(), `# copy = "c"`) {
+		t.Errorf("config reference: %d\n%s", code, out.String())
+	}
+	errOut.Reset()
+	if code := Run([]string{"config", "show"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "bb config reference") {
+		t.Errorf("config show: %d %q", code, errOut.String())
+	}
+	errOut.Reset()
+	if code := Run([]string{"--help"}, &out, &errOut); code != 0 || !strings.Contains(errOut.String(), "Usage:") {
+		t.Errorf("--help: %d %q", code, errOut.String())
+	}
+	if code := Run([]string{"a", "b"}, &out, &errOut); code != 2 {
+		t.Errorf("two directories: %d", code)
+	}
+}
+
+// A mistake under [keys] is reported where it is in the file, as one in
+// any other table is.
+func TestSetupReportsKeyMistakes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	src := "[keys]\ncpoy = \"x\"\ndelete = [\"shift+d\"]\nmove = 3\n"
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := setup(path, false, "", new(slog.LevelVar))
+	if err == nil {
+		t.Fatal("no mistake reported")
+	}
+	got := strings.ReplaceAll(err.Error(), path, "config.toml")
+	for _, want := range []string{
+		`config.toml:2:1: keys.cpoy: "cpoy" is not an action; did you mean "copy"?`,
+		`config.toml:3:11: keys.delete: "shift+d" is never read: a shifted character arrives as itself; write "D"`,
+		`config.toml:4:8: keys.move must be a key or a list of keys, as strings`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("got\n%s\nwant it to contain\n%s", got, want)
+		}
+	}
+}
+
+func TestSetupKeysAndLevel(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte("[log]\nlevel = \"warn\"\n[keys]\nquit = \"Q\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	level := new(slog.LevelVar)
+	_, km, err := setup(path, false, "", level)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !km.Matches("quit", "Q") || km.Matches("quit", "q") {
+		t.Errorf("quit keys = %v", km.Keys("quit"))
+	}
+	if level.Level() != slog.LevelWarn {
+		t.Errorf("level = %v, want the file's warn", level.Level())
+	}
+	if _, _, err := setup(path, false, "debug", level); err != nil || level.Level() != slog.LevelDebug {
+		t.Errorf("%s=debug: %v, %v", LevelEnv, level.Level(), err)
+	}
+	if _, _, err := setup(path, true, "error", level); err != nil || level.Level() != slog.LevelDebug {
+		t.Errorf("--debug over %s=error: %v, %v", LevelEnv, level.Level(), err)
+	}
+	if _, _, err := setup(path, false, "loud", level); err == nil || !strings.Contains(err.Error(), LevelEnv) {
+		t.Errorf("a bad %s: %v", LevelEnv, err)
+	}
+}
+
+// The first run writes the config file with no setting in it, at the
+// default path only.
+func TestSetupWritesTheFirstFile(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if _, _, err := setup(config.Path(), false, "", new(slog.LevelVar)); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(config.Path()); err != nil || string(b) != config.Template {
+		t.Errorf("the first file = %q, %v", b, err)
+	}
+	other := filepath.Join(t.TempDir(), "elsewhere.toml")
+	if _, _, err := setup(other, false, "", new(slog.LevelVar)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(other); !os.IsNotExist(err) {
+		t.Errorf("a file was written at --config's path")
+	}
+}
+
+func TestStartDir(t *testing.T) {
+	dir := t.TempDir()
+	if got, err := startDir(dir); err != nil || got != dir {
+		t.Errorf("startDir(%s) = %s, %v", dir, got, err)
+	}
+	file := filepath.Join(dir, "f")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := startDir(file); err == nil || !strings.Contains(err.Error(), "not a directory") {
+		t.Errorf("a file: %v", err)
+	}
+	if _, err := startDir(filepath.Join(dir, "none")); err == nil {
+		t.Error("a directory that is not there")
+	}
+}

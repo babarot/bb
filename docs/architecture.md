@@ -1,0 +1,34 @@
+# Architecture
+
+bb is split into layers. A package imports only packages of lower layers, and only the outside modules listed for it. The parts of the standard library that reach outside the process (running programs, system calls, the network) each belong to one package, so it is clear where bb touches the world.
+
+`arch_test.go` holds the table and fails when a package imports what it may not, when a package is not in the table, or when the table allows an import no package makes. The table below is written from it by `go test -run TestArchitectureDoc -update`.
+
+<!-- layers:start -->
+| Layer | Package | Does | May import | Outside modules |
+|---|---|---|---|---|
+| 0 | `internal/logging` | The slog logger, the log file, the attribute keys, and the records kept in memory for the screen | - | - |
+| 0 | `internal/near` | The closest of a few names to one mistyped, for a did-you-mean | - | - |
+| 0 | `internal/theme` | The color schemes, the only place colors come from | - | - |
+| 1 | `internal/config` | Reading the config file and reporting its mistakes where they are | `internal/near`, `internal/theme` | `github.com/pelletier/go-toml/v2` |
+| 1 | `internal/tui/keymap` | Keys bound to actions by name | `internal/near` | - |
+| 4 | `internal/tui` | The screen | `internal/theme`, `internal/tui/keymap` | `charm.land/bubbletea/v2`, `charm.land/lipgloss/v2` |
+| 5 | `internal/app` | Putting it together: flags, the config file, the log, the keymap, and starting the screen | `internal/config`, `internal/logging`, `internal/tui`, `internal/tui/keymap` | - |
+| 6 | `main` | Calls app.Run | `internal/app` | - |
+
+Standard library packages that reach outside the process:
+
+| Package | Only in |
+|---|---|
+| `net` | none |
+| `net/http` | none |
+| `os/exec` | `internal/command` |
+| `syscall` | `internal/fs` |
+<!-- layers:end -->
+
+## Rules
+
+- State is passed down, never kept in a package variable: the logger, the config and the keymap are made in `internal/app` and given to what needs them. `slog.SetDefault` is not used.
+- An interface is defined where it is used, so a test can give a made-up one.
+- The screen never compares key strings: it asks the keymap whether a key press is an action's (`keymap.Map.Matches`), so every key can be changed in the config file.
+- Colors come from `internal/theme` alone.

@@ -1,0 +1,138 @@
+<!-- Made from internal/config/settings.go and internal/tui/keymap/keymap.go by go test ./internal/app -run TestReference -update. Do not edit. -->
+
+# Configuration
+
+bb reads `$XDG_CONFIG_HOME/bb/config.toml` (`~/.config/bb/config.toml`). It writes the file on the first run with no setting in it: a setting left out takes its default. `bb config reference` prints every setting at its default.
+
+A mistake stops bb with where it is, as `file:line:col`, and the line marked.
+
+## [preview]
+
+The preview of the file under the cursor.
+
+### preview.position
+
+one of `other`, `split` · Default: `"other"`
+
+Where the preview is shown: "other" in place of the other pane, "split" below both panes.
+
+## [trash]
+
+Sending files to the trash. bb runs a command for it, since the trash works differently on each system and for each person: gomi, trash-cli's trash-put, macOS's trash.
+
+### trash.command
+
+list of strings: a command and its arguments · Example: `["gomi", "{paths}"]`
+
+The command that sends files to the trash, and its arguments. {paths} becomes the paths, one argument each. It is run without a shell. With none set, the trash key does nothing but say so: deleting instead could not be undone.
+
+## [search]
+
+Searching the names in a pane as they are typed.
+
+### search.migemo_dict
+
+path, or `"off"` · Default: `"off"`
+
+A migemo dictionary, so that a search typed in romaji finds Japanese names, or "off".
+
+## [theme]
+
+The colors. bb uses the theme's colors alone, not LS_COLORS, so a file looks the same on every terminal.
+
+### theme.dark
+
+one of `default`, `latte` · Default: `"default"`
+
+The theme on a dark terminal background.
+
+### theme.light
+
+one of `default`, `latte` · Default: `"latte"`
+
+The theme on a light terminal background.
+
+## [log]
+
+The log file, under $XDG_STATE_HOME/bb/logs (~/.local/state/bb/logs). It names the files each operation acted on, so read it before you paste it anywhere.
+
+### log.level
+
+one of `debug`, `info`, `warn`, `error` · Default: `"info"`
+
+What is written to the log file. --debug and BB_LOG_LEVEL win over it.
+
+## [keys]
+
+The keys of each action, by the action's name: a key, a list of keys, or [] to leave the action with none. Keys are written as Bubble Tea reads them: "a", "A", "enter", "ctrl+p". A key set for an action is taken from the action that has it by default. ctrl+c and esc cannot be bound.
+
+### Everywhere
+
+| Action | Keys | Does |
+|---|---|---|
+| `quit` | `q` | quit |
+| `help` | `?` | keys |
+| `palette` | `ctrl+p` | commands |
+| `preview` | `v` | preview |
+| `drives` | `L` | drives |
+
+### Moving, everywhere
+
+| Action | Keys | Does |
+|---|---|---|
+| `up` | `up`, `k` | up |
+| `down` | `down`, `j` | down |
+| `top` | `home`, `g` | top |
+| `bottom` | `end`, `G` | bottom |
+| `page_up` | `pgup`, `ctrl+u` | page up |
+| `page_down` | `pgdown`, `ctrl+d` | page down |
+
+### In a pane
+
+| Action | Keys | Does |
+|---|---|---|
+| `open` | `enter` | open |
+| `parent` | `backspace` | parent |
+| `switch_pane` | `tab` | pane |
+| `mark` | `space` | mark |
+| `copy` | `c` | copy |
+| `move` | `m` | move |
+| `trash` | `d` | trash |
+| `delete` | `D` | delete |
+| `rename` | `r` | rename |
+| `mkdir` | `K` | make a directory |
+| `extract` | `U` | extract |
+| `edit` | `e` | $EDITOR |
+| `open_app` | `O` | default app |
+| `copy_path` | `Y` | copy path |
+| `retry` | `R` | retry |
+| `search` | `/` | search |
+| `search_next` | `n` | next match |
+
+### In a popup that lists things
+
+| Action | Keys | Does |
+|---|---|---|
+| `choose` | `enter` | choose |
+
+### In a popup that asks yes or no
+
+| Action | Keys | Does |
+|---|---|---|
+| `confirm` | `y` | yes |
+
+### When a job finds a file already there
+
+| Action | Keys | Does |
+|---|---|---|
+| `overwrite` | `o` | overwrite |
+| `skip` | `s` | skip |
+| `keep_both` | `r` | keep both |
+
+### In a text box
+
+| Action | Keys | Does |
+|---|---|---|
+| `accept` | `enter` | accept |
+| `erase` | `backspace` | erase |
+| `erase_word` | `ctrl+w` | erase word |

@@ -1,0 +1,217 @@
+package config
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// A file that is not there, and the file written on the first run, leave
+// every setting at its default.
+func TestLoadDefaults(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bb", "config.toml")
+	cfg, err := Load(path)
+	if err != nil || !reflect.DeepEqual(cfg, Default()) {
+		t.Fatalf("Load of no file = %+v, %v", cfg, err)
+	}
+	if err := WriteTemplate(path); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(path)
+	if err != nil || !reflect.DeepEqual(cfg, Default()) {
+		t.Fatalf("Load of the template = %+v, %v", cfg, err)
+	}
+	// A second run leaves the file alone.
+	if err := os.WriteFile(path, []byte("[log]\nlevel = \"debug\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteTemplate(path); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); !strings.Contains(string(b), "debug") {
+		t.Errorf("WriteTemplate replaced the file: %q", b)
+	}
+}
+
+func TestParse(t *testing.T) {
+	src := `
+[preview]
+position = "split"
+
+[trash]
+command = ["trash-put", "--", "{paths}"]
+
+[search]
+migemo_dict = "~/dict/migemo-dict"
+
+[theme]
+dark = "latte"
+
+[keys]
+copy = "C"
+move = ["M", "ctrl+m"]
+delete = []
+`
+	cfg, err := Parse("config.toml", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Preview.Position != "split" || !slices.Equal(cfg.Trash.Command, []string{"trash-put", "--", "{paths}"}) ||
+		cfg.Search.MigemoDict != "~/dict/migemo-dict" || cfg.Theme.Dark != "latte" || cfg.Theme.Light != "latte" || cfg.Log.Level != "info" {
+		t.Errorf("cfg = %+v", cfg)
+	}
+	want := map[string][]string{"copy": {"C"}, "move": {"M", "ctrl+m"}, "delete": {}}
+	for name, keys := range want {
+		if got := cfg.Keys[name]; got.Err != nil || !slices.Equal(got.Keys, keys) {
+			t.Errorf("keys.%s = %+v, want %q", name, got, keys)
+		}
+	}
+}
+
+// Every mistake is shown where it is in the file: file:line:col, what is
+// wrong, and the line with the mistake marked.
+func TestMistakes(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "a key that is not a setting",
+			src:  "[preview]\npositon = \"split\"\n",
+			want: `config.toml:2:1: "preview.positon" is not a setting; did you mean "preview.position"?
+  |
+2 | positon = "split"
+  | ^~~~~~~`,
+		},
+		{
+			name: "a table that is not one",
+			src:  "[trahs]\ncommand = []\n",
+			want: `config.toml:1:2: "trahs" is not a setting; did you mean "trash"?`,
+		},
+		{
+			name: "a value not among the choices",
+			src:  "[preview]\nposition = \"spilt\"\n",
+			want: `config.toml:2:12: preview.position is one of "other", "split", not "spilt"; did you mean "split"?
+  |
+2 | position = "spilt"
+  |            ^~~~~~~`,
+		},
+		{
+			name: "a value of the wrong type",
+			src:  "[trash]\ncommand = \"gomi\"\n",
+			want: `config.toml:2:11: trash.command must be a list, got string`,
+		},
+		{
+			name: "a command with no paths",
+			src:  "[trash]\ncommand = [\"gomi\"]\n",
+			want: `config.toml:2:1: trash.command has no {paths}, so no file would be given to the command`,
+		},
+		{
+			name: "paths in place of the command",
+			src:  "[trash]\ncommand = [\"{paths}\", \"gomi\"]\n",
+			want: `config.toml:2:12: trash.command: the command comes first, before {paths}`,
+		},
+		{
+			name: "a theme that does not exist",
+			src:  "[theme]\nlight = \"late\"\n",
+			want: `did you mean "latte"?`,
+		},
+		{
+			name: "an empty path",
+			src:  "[search]\nmigemo_dict = \"\"\n",
+			want: `config.toml:2:15: search.migemo_dict must be a path, or "off"`,
+		},
+		{
+			name: "a file that does not parse",
+			src:  "[preview\n",
+			want: "config.toml:1:",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.toml")
+			if err := os.WriteFile(path, []byte(tt.src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, err := Load(path)
+			if err == nil {
+				t.Fatal("no mistake reported")
+			}
+			got := strings.ReplaceAll(err.Error(), path, "config.toml")
+			if !strings.Contains(got, tt.want) {
+				t.Errorf("got\n%s\nwant it to contain\n%s", got, tt.want)
+			}
+			var ps Problems
+			if !errors.As(err, &ps) || len(ps) == 0 {
+				t.Errorf("the error does not unwrap to Problems: %#v", err)
+			}
+		})
+	}
+}
+
+// A [keys] value that is neither a key nor a list of keys is kept as a
+// mistake for the keymap to report with the others.
+func TestKeysOfTheWrongType(t *testing.T) {
+	cfg, err := Parse("config.toml", []byte("[keys]\ncopy = 1\nmove = [\"m\", 2]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Keys["copy"].Err == nil || cfg.Keys["move"].Err == nil {
+		t.Errorf("keys = %+v", cfg.Keys)
+	}
+}
+
+// The table of settings and the decoded doc have the same keys, so every
+// setting written is read and checked, and every key read is in the table.
+func TestSettingsMatchDoc(t *testing.T) {
+	var fromDoc []string
+	for _, table := range settingsIn(nil) {
+		if table == "keys" {
+			continue
+		}
+		for _, key := range settingsIn([]string{table}) {
+			fromDoc = append(fromDoc, table+"."+key)
+		}
+	}
+	var fromTable []string
+	for _, s := range settings {
+		fromTable = append(fromTable, s.Key)
+		if name, _ := splitKey(s.Key); !slices.ContainsFunc(tables, func(tb table) bool { return tb.Name == name }) {
+			t.Errorf("%s is in no table of the reference", s.Key)
+		}
+	}
+	slices.Sort(fromDoc)
+	slices.Sort(fromTable)
+	if !slices.Equal(fromDoc, fromTable) {
+		t.Errorf("doc has %q, the table %q", fromDoc, fromTable)
+	}
+	if ps := checkSettings(Default()); len(ps) > 0 {
+		t.Errorf("the defaults have mistakes: %v", ps)
+	}
+}
+
+// Every setting the manual shows, uncommented, is read back at its
+// default, so what bb config reference prints can be copied as it is.
+func TestManualParses(t *testing.T) {
+	setting, header := regexp.MustCompile(`^[a-z_]+ = `), regexp.MustCompile(`^\[[a-z_]+\]$`)
+	var b strings.Builder
+	for line := range strings.SplitSeq(Manual(""), "\n") {
+		if l, ok := strings.CutPrefix(line, "# "); ok && (setting.MatchString(l) || header.MatchString(l)) && !strings.Contains(l, "{paths}\"]") {
+			b.WriteString(l + "\n")
+		}
+	}
+	cfg, err := Parse("manual", []byte(b.String()))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, b.String())
+	}
+	if !reflect.DeepEqual(cfg, Default()) {
+		t.Errorf("the manual's values are not the defaults: %+v", cfg)
+	}
+}
