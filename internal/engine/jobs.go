@@ -197,7 +197,12 @@ func (e *Engine) startWaiting() {
 	slices.Sort(ids)
 	for _, id := range ids {
 		j := e.jobs[id]
-		if j.state.State != JobWaiting || j.running {
+		// The job's state is its own lock's, which is taken inside e.mu
+		// and never the other way round.
+		j.mu.Lock()
+		waiting := j.state.State == JobWaiting
+		j.mu.Unlock()
+		if !waiting || j.running {
 			continue
 		}
 		if slices.ContainsFunc(ids, func(o uint64) bool {
@@ -207,7 +212,9 @@ func (e *Engine) startWaiting() {
 			continue
 		}
 		j.running = true
+		j.mu.Lock()
 		j.state.State = JobRunning
+		j.mu.Unlock()
 		e.running.Go(j.run)
 	}
 }
