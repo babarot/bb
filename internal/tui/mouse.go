@@ -42,6 +42,7 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			return m.click(mo.X, mo.Y)
 		case tea.MouseMiddle:
 			if id, _, _ := m.hit(mo.X, mo.Y); id == layerHeader {
+				m.endSearch()
 				m.headerMiddleClick(mo.X)
 			}
 		}

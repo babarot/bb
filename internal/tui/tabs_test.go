@@ -340,3 +340,39 @@ func TestTabBarClicks(t *testing.T) {
 		}
 	}
 }
+
+// A tab hidden forgets the files it was renaming: it gets no listing to
+// find them by.
+func TestHidingForgetsRenames(t *testing.T) {
+	m, f := loaded(t)
+	p := m.panes[0].tab()
+	p.renaming[1] = true
+	press(m, "t")
+	result(m, f, leftView, fixture()...)
+	if len(p.renaming) != 0 {
+		t.Errorf("a hidden tab still renames %v", p.renaming)
+	}
+}
+
+// Without numbers a tab is its name alone; the tab keys follow [keys].
+func TestTabsWithoutNumbersAndOtherKeys(t *testing.T) {
+	km, ps := keymap.Apply(keymap.Default(), map[string][]string{"new_tab": {"T"}, "tab_1": {"f1"}})
+	if len(ps) > 0 {
+		t.Fatal(ps)
+	}
+	m, f := start(t, km, 100, 24, func(s *Settings) { s.TabNumbers = false })
+	result(m, f, leftView, fixture()...)
+	result(m, f, rightView, fixture()...)
+	press(m, "T")
+	result(m, f, leftView, fixture()...)
+	if _, n := showing(m, 0); n != 2 {
+		t.Fatalf("T opened no tab: %d", n)
+	}
+	if l := plainLines(m)[0]; strings.Contains(l, "1 bb") || !strings.Contains(l, " bb ") {
+		t.Errorf("first line: %q", l)
+	}
+	press(m, "f1")
+	if m.panes[0].at != 0 {
+		t.Errorf("f1 showed tab %d", m.panes[0].at+1)
+	}
+}

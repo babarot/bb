@@ -33,7 +33,7 @@ func (h *helpPopup) spec(m *Model) popupSpec {
 			if _, ok := tabNumber(a); ok && numbered {
 				// The nine keys of the tabs in a row are one line.
 				if a == "tab_1" {
-					body = append(body, fmt.Sprintf("  %-14s %s", "1…9", "tab of that number"))
+					body = append(body, fmt.Sprintf("  %-14s %s", "1…9", "go to tab"))
 				}
 				continue
 			}
