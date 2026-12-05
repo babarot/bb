@@ -26,5 +26,5 @@ On a macOS SMB share it was measured that the exclusive rename works, that renam
 
 ## Consequences
 
-- Where a volume refuses to rename a directory over an empty one, a directory cannot be moved this way, and the move fails with the empty directory removed.
+- Where a volume refuses to rename a directory over an empty one, a directory cannot be moved this way: the move fails as unsupported, with the empty directory removed.
 - A crash between taking the name and renaming leaves an empty file or directory at the real name ([ADR-008](008-an-unknown-outcome-is-reported-not-cleaned-up.md)).

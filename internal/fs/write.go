@@ -151,6 +151,12 @@ func commitOverPlaceholder(from, to string, dir bool) error {
 	// the system is asked, empty or not.
 	if err := unix.Rename(from, to); err != nil {
 		unmake()
+		// A volume that will not rename a directory over the empty one
+		// cannot move it this way: telling it as a taken name would only
+		// send the caller round again.
+		if dir && (errors.Is(err, unix.EEXIST) || errors.Is(err, unix.ENOTEMPTY)) {
+			return &os.LinkError{Op: "rename", Old: from, New: to, Err: errors.ErrUnsupported}
+		}
 		return classify("rename", from, to, err)
 	}
 	return nil
