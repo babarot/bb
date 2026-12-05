@@ -27,9 +27,9 @@ const (
 	// paceWarm is how long a job runs before its time left is guessed: at
 	// the start the speed tells little.
 	paceWarm = 3 * time.Second
-	// paceMaxLeft is the longest time left shown; a longer guess, as when
-	// the job hardly goes, is shown as not known.
-	paceMaxLeft = 100 * time.Hour
+	// paceMaxLeft is the longest time left written out; a longer guess
+	// says little, and is written as more than it.
+	paceMaxLeft = 10 * time.Hour
 )
 
 // jobPace is what is measured of a job's pace.
@@ -113,43 +113,82 @@ func (m *Model) paceDue(now time.Time) time.Time {
 	return time.Time{}
 }
 
+// The widths of the parts of a job's pace: they are kept whatever their
+// values, so that the bar beside them keeps its length as the speed
+// changes and as the guesses come.
+const (
+	paceSpeedWidth = 7 // "94.8M/s"
+	paceLeftWidth  = 5 // "59:59", "9h59m"
+)
+
 // paceText is a running job's speed and the time it has left, as
-// "15.1M/s · 0:11 left", or "" when it is not running. The time left is
-// "-:--" until it can be guessed, and the speed "-" until measured.
+// " 111M/s ·  0:24 left", or "" when it is not running. Its width is the
+// same whatever it says: the speed is "-/s" until measured, and the time
+// left "-:--" until it can be guessed.
 func (m *Model) paceText(j engine.Job) string {
-	p := m.paces[j.ID]
-	if p == nil || !p.running || j.State != engine.JobRunning {
+	if j.State != engine.JobRunning {
 		return ""
 	}
-	rate := max(p.rate, 0)
-	speed := "-/s" // not measured yet
-	switch {
-	case !p.known:
-	case j.Total > 0:
-		speed = human(int64(rate)) + "/s"
-	default:
-		speed = fmt.Sprintf("%d/s", int64(math.Round(rate)))
-	}
-	left := "-:--"
-	if p.known && p.ran >= paceWarm && rate > 0 {
-		var rest int64
+	speed, left := "-/s", "-:--"
+	if p := m.paces[j.ID]; p != nil && p.running && p.known {
+		rate := max(p.rate, 0)
 		if j.Total > 0 {
-			rest = j.Total - j.Bytes
+			speed = sizeText(rate) + "/s"
 		} else {
-			rest = int64(j.ItemsTotal - j.Items)
+			speed = countText(rate) + "/s"
 		}
-		if d := time.Duration(float64(max(rest, 0)) / rate * float64(time.Second)); d < paceMaxLeft {
-			left = clockText(d)
+		if p.ran >= paceWarm && rate > 0 {
+			var rest int64
+			if j.Total > 0 {
+				rest = j.Total - j.Bytes
+			} else {
+				rest = int64(j.ItemsTotal - j.Items)
+			}
+			left = leftText(float64(max(rest, 0)) / rate)
 		}
 	}
-	return speed + " · " + left + " left"
+	return rjust(speed, paceSpeedWidth) + " · " + rjust(left, paceLeftWidth) + " left"
 }
 
-// clockText is a duration as m:ss, or h:mm:ss from an hour.
-func clockText(d time.Duration) string {
-	s := int64(d.Round(time.Second) / time.Second)
+// leftText is a time left in seconds in at most five cells: m:ss under an
+// hour, then 1h02m, and >10h past paceMaxLeft.
+func leftText(secs float64) string {
+	if secs >= paceMaxLeft.Seconds() {
+		return ">10h"
+	}
+	s := int64(math.Round(secs))
 	if s >= 3600 {
-		return fmt.Sprintf("%d:%02d:%02d", s/3600, s%3600/60, s%60)
+		return fmt.Sprintf("%dh%02dm", s/3600, s%3600/60)
 	}
 	return fmt.Sprintf("%d:%02d", s/60, s%60)
+}
+
+// sizeText is a number of bytes in at most five cells, with three
+// significant digits: 512B, 9.99M, 94.8M, 111M. The units are of 1024, as
+// in human, but the next is taken from 1000, so that the number keeps to
+// three digits.
+func sizeText(n float64) string {
+	return threeDigits(n, 1024, []string{"B", "K", "M", "G", "T"})
+}
+
+// countText is a count in at most five cells, as sizeText: 12, 1.20K.
+func countText(n float64) string {
+	return threeDigits(n, 1000, []string{"", "K", "M", "G"})
+}
+
+func threeDigits(n, base float64, units []string) string {
+	u := 0
+	for n >= 999.5 && u < len(units)-1 {
+		n /= base
+		u++
+	}
+	switch {
+	case u == 0:
+		return fmt.Sprintf("%d%s", int64(math.Round(n)), units[0])
+	case n < 9.995:
+		return fmt.Sprintf("%.2f%s", n, units[u])
+	case n < 99.95:
+		return fmt.Sprintf("%.1f%s", n, units[u])
+	}
+	return fmt.Sprintf("%.0f%s", n, units[u])
 }

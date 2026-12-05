@@ -665,27 +665,28 @@ func (m *Model) jobLines(j engine.Job, inner int) []line {
 		second.add(m.st.refusal, fit(ask, rest))
 		return []line{first, second}
 	}
+	// Each part keeps its width while the job runs, so that the bar does
+	// too: the amount is written in a width its total sets, and whether it
+	// is shown depends on the widths alone.
 	var done float64
 	var amount string
 	switch {
 	case j.Total > 0:
 		done = float64(j.Bytes) / float64(j.Total)
-		amount = human(j.Bytes) + "/" + human(j.Total)
+		amount = rjust(sizeText(float64(j.Bytes)), 5) + "/" + rjust(sizeText(float64(j.Total)), 5)
 	case j.ItemsTotal > 0:
 		done = float64(j.Items) / float64(j.ItemsTotal)
-		amount = fmt.Sprintf("%d/%d", j.Items, j.ItemsTotal)
+		total := fmt.Sprint(j.ItemsTotal)
+		amount = rjust(fmt.Sprint(j.Items), len(total)) + "/" + total
 	default:
 		second.add(m.st.dim, "…") // not yet counted
 		return []line{first, second}
 	}
 	done = min(done, 1)
 	pct := fmt.Sprintf("%3d%%", int(done*100))
-	stats := pct + " " + amount
-	if pace := m.paceText(j); pace != "" {
-		stats += "  " + pace
-		if rest-1-ansi.StringWidth(stats) < jobBarMinWidth {
-			stats = pct + "  " + pace // the amount gives way to the bar
-		}
+	stats := pct + " " + amount + "  " + m.paceText(j)
+	if rest-1-ansi.StringWidth(stats) < jobBarMinWidth {
+		stats = pct + "  " + m.paceText(j) // the amount gives way to the bar
 	}
 	barW := max(rest-1-ansi.StringWidth(stats), 0)
 	m.addBar(&second, done, barW)
