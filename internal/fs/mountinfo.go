@@ -2,7 +2,6 @@ package fs
 
 import (
 	"bufio"
-	"errors"
 	"io"
 	"strings"
 
@@ -13,31 +12,19 @@ import (
 // reached over the network, besides every fuse.* one.
 var networkTypes = map[string]bool{"cifs": true, "smb3": true, "smbfs": true, "nfs": true, "nfs4": true}
 
-// volumeIn is the volume of path, an absolute and clean path, from
-// mountinfo, the text of /proc/self/mountinfo: the mount whose mount point
-// holds path and is the longest.
-func volumeIn(mountinfo io.Reader, path string) (model.Volume, error) {
-	var best model.Volume
-	found := false
+// mountsIn are the mounts of mountinfo, the text of /proc/self/mountinfo.
+func mountsIn(mountinfo io.Reader) ([]model.Volume, error) {
+	var mounts []model.Volume
 	sc := bufio.NewScanner(mountinfo)
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
 	for sc.Scan() {
 		mount, fstype, ok := parseMountLine(sc.Text())
-		if !ok || !under(path, mount) {
+		if !ok {
 			continue
 		}
-		if !found || len(mount) > len(best.MountPoint) {
-			best = model.Volume{MountPoint: mount, FSType: fstype, Network: networkTypes[fstype] || strings.HasPrefix(fstype, "fuse.")}
-			found = true
-		}
+		mounts = append(mounts, model.Volume{MountPoint: mount, FSType: fstype, Network: networkTypes[fstype] || strings.HasPrefix(fstype, "fuse.")})
 	}
-	if err := sc.Err(); err != nil {
-		return model.Volume{}, err
-	}
-	if !found {
-		return model.Volume{}, errors.New("no mount holds " + path)
-	}
-	return best, nil
+	return mounts, sc.Err()
 }
 
 // parseMountLine reads a line of mountinfo: the fifth field is the mount
@@ -59,12 +46,4 @@ func parseMountLine(line string) (mount, fstype string, ok bool) {
 // tab, a newline and a backslash in a path.
 func unescapeMount(s string) string {
 	return strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`).Replace(s)
-}
-
-// under reports whether path is mount or inside it.
-func under(path, mount string) bool {
-	if mount == "/" || path == mount {
-		return true
-	}
-	return strings.HasPrefix(path, mount+"/")
 }

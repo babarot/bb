@@ -1,8 +1,12 @@
 package fs
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/babarot/bb/internal/model"
 )
 
 const mountinfo = `22 1 8:2 / / rw,relatime shared:1 - ext4 /dev/sda2 rw
@@ -14,7 +18,7 @@ const mountinfo = `22 1 8:2 / / rw,relatime shared:1 - ext4 /dev/sda2 rw
 44 22 0:39 / /media/usb rw shared:24 - fuseblk /dev/sdc1 rw
 `
 
-func TestVolumeIn(t *testing.T) {
+func TestMountsIn(t *testing.T) {
 	tests := []struct {
 		path, mount, fstype string
 		network             bool
@@ -30,16 +34,66 @@ func TestVolumeIn(t *testing.T) {
 		{"/media/usb/a", "/media/usb", "fuseblk", false},
 	}
 	for _, tt := range tests {
-		v, err := volumeIn(strings.NewReader(mountinfo), tt.path)
+		mounts, err := mountsIn(strings.NewReader(mountinfo))
 		if err != nil {
-			t.Errorf("%s: %v", tt.path, err)
+			t.Fatal(err)
+		}
+		v, ok := mountOf(tt.path, mounts)
+		if !ok {
+			t.Errorf("%s: no mount", tt.path)
 			continue
 		}
 		if v.MountPoint != tt.mount || v.FSType != tt.fstype || v.Network != tt.network {
 			t.Errorf("%s: %+v, want %s %s network=%v", tt.path, v, tt.mount, tt.fstype, tt.network)
 		}
 	}
-	if _, err := volumeIn(strings.NewReader("garbage\n"), "/x"); err == nil {
+	if mounts, _ := mountsIn(strings.NewReader("garbage\n")); len(mounts) != 0 {
+		t.Errorf("mounts from garbage: %v", mounts)
+	}
+	if _, err := volumeOf("/x", nil); err == nil {
 		t.Error("no mount and no error")
+	}
+}
+
+// A link on a local volume is followed into a network one; nothing inside
+// the network one is looked at, a link there included.
+func TestVolumeOfLinks(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	net := filepath.Join(dir, "net")
+	for _, d := range []string{net, filepath.Join(dir, "local")} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	links := map[string]string{
+		"to-net":       "net/photos",
+		"net/to-local": "../local",
+		"abs":          net,
+		"loop":         "loop",
+	}
+	for name, target := range links {
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mounts := []model.Volume{{MountPoint: "/", FSType: "apfs"}, {MountPoint: net, FSType: "smbfs", Network: true}}
+	for path, network := range map[string]bool{
+		filepath.Join(dir, "to-net", "2026"):     true,
+		filepath.Join(dir, "abs"):                true,
+		filepath.Join(dir, "net", "to-local"):    true,
+		filepath.Join(dir, "local"):              false,
+		filepath.Join(dir, "net", "..", "local"): false,
+		filepath.Join(dir, "gone", "x"):          false,
+	} {
+		v, err := volumeOf(path, mounts)
+		if err != nil || v.Network != network {
+			t.Errorf("%s: %+v %v, want network=%v", path, v, err, network)
+		}
+	}
+	if _, err := volumeOf(filepath.Join(dir, "loop"), mounts); err == nil {
+		t.Error("a loop of links resolved")
 	}
 }
