@@ -926,6 +926,11 @@ func TestNamesFirst(t *testing.T) {
 	if ev := next(t, e); ev.Listing.Partial || len(ev.Listing.Entries) != 2 {
 		t.Fatalf("then: %+v", ev)
 	}
+	// Read again, the directory keeps what it showed until the listing.
+	e.Reload(1)
+	if ev := next(t, e); ev.Listing.Partial {
+		t.Errorf("reload sent names: %+v", ev)
+	}
 	e.Open(2, "/local")
 	if ev := next(t, e); ev.Listing.Partial {
 		t.Errorf("local: %+v", ev)

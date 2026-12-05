@@ -227,6 +227,9 @@ type view struct {
 	last    []model.Entry
 	lastErr string
 	sent    bool
+	// listed says a result was sent for the open: names alone are sent
+	// only before it, and not when the directory is read again.
+	listed bool
 	// watched is the path the system tells of changes in, and stopWatch
 	// stops it; "" when none is. watching is true while a watch is being
 	// set up.
@@ -331,7 +334,7 @@ func (e *Engine) Open(v View, path string) uint64 {
 	vw.gen = e.gens
 	vw.path = path
 	vw.vol = nil
-	vw.last, vw.lastErr, vw.sent = nil, "", false
+	vw.last, vw.lastErr, vw.sent, vw.listed = nil, "", false, false
 	e.detach(vw)
 	e.schedule(v, vw, prioUser)
 	return vw.gen
@@ -519,7 +522,7 @@ func (e *Engine) partial(v View, id, gen uint64, path string, vol *model.Volume,
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	vw := e.views[v]
-	if vw == nil || vw.reading != id || vw.gen != gen || vw.sent || e.ctx.Err() != nil {
+	if vw == nil || vw.reading != id || vw.gen != gen || vw.listed || e.ctx.Err() != nil {
 		return
 	}
 	e.events.push(Event{View: v, Gen: gen, Listing: model.Listing{Path: path, Volume: *vol, Entries: names, ReadAt: readAt, Partial: true}})
@@ -561,7 +564,7 @@ func (e *Engine) finish(v View, id, gen uint64, path string, vol *model.Volume, 
 				ev.Listing.Entries = nil
 			}
 			e.events.push(ev)
-			vw.sent = true
+			vw.sent, vw.listed = true, true
 		}
 		if err != nil {
 			vw.last, vw.lastErr = nil, err.Error()

@@ -249,6 +249,12 @@ func (m *Model) syncPreview() tea.Cmd {
 			}
 		}
 	}
+	if v := m.view; v != nil && v.sizeLater {
+		if r, ok := m.rowAt(v.path); ok && !r.pending {
+			v.size, v.sizeLater = r.Size, false
+			cmds = append(cmds, m.peek(v.ctx, v.path, v.size, viewerHead, 0, true))
+		}
+	}
 	if v := m.view; v != nil && v.cur != nil && v.cur.kind == preview.KindText && v.cur.light != m.light && !v.rereading {
 		v.rereading = true
 		cmds = append(cmds, m.peek(v.ctx, v.path, v.size, viewerHead, 0, true))

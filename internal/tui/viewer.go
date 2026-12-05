@@ -27,18 +27,21 @@ const highlightMax = 256 << 10
 type viewState struct {
 	path, title string
 	size        int64
-	ctx         context.Context
-	cancel      context.CancelFunc
-	cur         *shown
-	rereading   bool
-	top         int
-	slot        imageSlot
+	// sizeLater says the file was opened from a row whose size was still
+	// being read: it is read again when the row has it.
+	sizeLater bool
+	ctx       context.Context
+	cancel    context.CancelFunc
+	cur       *shown
+	rereading bool
+	top       int
+	slot      imageSlot
 }
 
 // openViewer opens the viewer on the file at path.
-func (m *Model) openViewer(path string, size int64) tea.Cmd {
+func (m *Model) openViewer(path string, size int64, sizeLater bool) tea.Cmd {
 	ctx, cancel := context.WithCancel(context.Background())
-	m.view = &viewState{path: path, title: name.Display(filepath.Base(path)), size: size, ctx: ctx, cancel: cancel}
+	m.view = &viewState{path: path, title: name.Display(filepath.Base(path)), size: size, sizeLater: sizeLater, ctx: ctx, cancel: cancel}
 	return m.peek(ctx, path, size, viewerHead, 0, true)
 }
 
@@ -106,4 +109,18 @@ func (m *Model) drawViewer() []string {
 		body = m.viewerLines(v)
 	}
 	return m.framed(v.title, body, m.width, h, true, v.top)
+}
+
+// rowAt is the row of the file at path in a pane showing its directory.
+func (m *Model) rowAt(path string) (row, bool) {
+	dir, base := filepath.Dir(path), filepath.Base(path)
+	for _, p := range m.panes {
+		if p.path != dir {
+			continue
+		}
+		if i := p.index(base); i >= 0 {
+			return p.list[i], true
+		}
+	}
+	return row{}, false
 }

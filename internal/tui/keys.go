@@ -147,7 +147,7 @@ func (m *Model) enter(p *pane) tea.Cmd {
 			p.open(m.eng, filepath.Join(p.path, r.Name)+model.ArchiveMark, "", p.path)
 			return nil
 		}
-		return m.openViewer(filepath.Join(p.path, r.Name), r.Size)
+		return m.openViewer(filepath.Join(p.path, r.Name), r.Size, r.pending)
 	default:
 		m.line.Refuse(m.now(), r.disp+" is a device, a socket or a pipe: it cannot be shown")
 	}

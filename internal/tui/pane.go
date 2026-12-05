@@ -36,6 +36,8 @@ type pane struct {
 	// gen is the generation of the open of path; events of others are
 	// dropped.
 	gen uint64
+	// partial says the listing shown is of names alone, the rest to come.
+	partial bool
 	// loaded is true once a result of gen came; err is its error.
 	loaded bool
 	err    error
@@ -124,7 +126,7 @@ func (p *pane) moveTo(i int) {
 func (p *pane) open(eng Engine, dir, back, from string) {
 	p.path = filepath.Clean(dir)
 	p.gen = eng.Open(p.view, p.path)
-	p.loaded, p.err = false, nil
+	p.loaded, p.err, p.partial = false, nil, false
 	p.list, p.gone = nil, nil
 	p.cursor, p.cursorName, p.touched, p.top = 0, "", false, 0
 	p.marks = map[string]bool{}
@@ -143,16 +145,22 @@ func (p *pane) apply(ev engine.Event) (ok bool, failed error) {
 	p.loaded = true
 	p.vol = ev.Listing.Volume
 	if ev.Err != nil {
-		if first && p.from != "" {
+		// Names alone do not settle that the directory can be entered.
+		if (first || p.partial) && p.from != "" {
+			p.partial = false
 			return true, ev.Err
 		}
+		p.partial = false
 		p.err = ev.Err
 		p.list, p.gone = nil, nil
 		p.cursor, p.cursorName = 0, ""
 		return true, nil
 	}
 	p.err = nil
-	p.from = ""
+	p.partial = ev.Listing.Partial
+	if !p.partial {
+		p.from = ""
+	}
 	prev := p.list
 	p.list = rowsOf(p.shown(ev.Listing.Entries))
 	if ev.Listing.Partial {
