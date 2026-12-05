@@ -79,8 +79,8 @@ var Defaults = []Def{
 	{"page_down", ScopeNav, []string{"pgdown", "ctrl+d"}, "page down"},
 
 	// Enters a directory or an archive, or shows a file in the viewer.
-	{"open", ScopePane, []string{"enter"}, "open"},
-	{"parent", ScopePane, []string{"backspace"}, "parent"},
+	{"open", ScopePane, []string{"enter", "l"}, "open"},
+	{"parent", ScopePane, []string{"backspace", "h"}, "parent"},
 	{"switch_pane", ScopePane, []string{"tab"}, "pane"},
 	{"mark", ScopePane, []string{"space"}, "mark"},
 	{"copy", ScopePane, []string{"c"}, "copy"},

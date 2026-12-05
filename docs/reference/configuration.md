@@ -114,8 +114,8 @@ The keys of each action, by the action's name: a key, a list of keys, or [] to l
 
 | Action | Keys | Does |
 |---|---|---|
-| `open` | `enter` | open |
-| `parent` | `backspace` | parent |
+| `open` | `enter`, `l` | open |
+| `parent` | `backspace`, `h` | parent |
 | `switch_pane` | `tab` | pane |
 | `mark` | `space` | mark |
 | `copy` | `c` | copy |

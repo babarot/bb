@@ -746,3 +746,22 @@ func TestTextBoxesFromNewInput(t *testing.T) {
 		}
 	}
 }
+
+// l enters the directory under the cursor and h goes up, as enter and
+// backspace do.
+func TestHAndL(t *testing.T) {
+	m, f := loaded(t)
+	press(m, "j", "l")
+	if f.last(leftView) != "/home/me/src/bb/src" {
+		t.Fatalf("l opened %q", f.last(leftView))
+	}
+	result(m, f, leftView, file("main.go", 100))
+	press(m, "h")
+	if f.last(leftView) != "/home/me/src/bb" {
+		t.Fatalf("h opened %q", f.last(leftView))
+	}
+	result(m, f, leftView, fixture()...)
+	if got := cursorName(m, 0); got != "src" {
+		t.Errorf("back up with h, the cursor is on %q", got)
+	}
+}
