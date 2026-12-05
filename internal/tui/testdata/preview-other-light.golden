@@ -8,7 +8,7 @@
 │   build.sh                812B 26-12-05 08:30  ││```go                                           │
 │   photo.heic              2.3M 26-12-04 08:30  ││func main() {}                                  │
 │▎  README.md               4.0K 26-12-04 08:30  ││```                                             │
-│   red^[[31m.txt             5B 26-12-04 08:30  ││                                                │
+│   red^[[31m.txt             5B 26-12-04 08:30  ││(the first 57B of 4.0K)                         │
 │   release.tar.gz         29.6M 26-12-04 08:30  ││                                                │
 │   がぎ.txt                 12B 26-12-04 08:30  ││                                                │
 │                                                ││                                                │
@@ -40,7 +40,7 @@ L3 0-4 fg=#1e66f5 bg=#eff1f5
 L3 4-49 fg=#5c5f77 bg=#eff1f5 bold
 L3 49-50 fg=#1e66f5 bg=#eff1f5
 L3 50-51 fg=#bcc0cc bg=#eff1f5
-L3 51-99 fg=#1e66f5 bg=#eff1f5
+L3 51-99 fg=#96bfff bg=#eff1f5
 L3 99-100 fg=#bcc0cc bg=#eff1f5
 L4 0-31 fg=#1e66f5 bg=#eff1f5
 L4 31-49 fg=#7c7f93 bg=#eff1f5
@@ -62,15 +62,15 @@ L7 4-28 fg=#40a02b bg=#eff1f5
 L7 28-49 fg=#7c7f93 bg=#eff1f5
 L7 49-50 fg=#1e66f5 bg=#eff1f5
 L7 50-51 fg=#bcc0cc bg=#eff1f5
-L7 51-99 fg=#40a02b bg=#eff1f5
+L7 51-99 fg=#b5f0b0 bg=#eff1f5
 L7 99-100 fg=#bcc0cc bg=#eff1f5
 L8 0-4 fg=#1e66f5 bg=#eff1f5
 L8 4-28 fg=#179299 bg=#eff1f5
 L8 28-49 fg=#7c7f93 bg=#eff1f5
 L8 49-50 fg=#1e66f5 bg=#eff1f5
 L8 50-51 fg=#bcc0cc bg=#eff1f5
-L8 51-56 fg=#8839ef bg=#eff1f5
-L8 56-60 fg=#1e66f5 bg=#eff1f5
+L8 51-56 fg=#d4b0ff bg=#eff1f5
+L8 56-60 fg=#96bfff bg=#eff1f5
 L8 60-99 fg=#4c4f69 bg=#eff1f5
 L8 99-100 fg=#bcc0cc bg=#eff1f5
 L9 0-1 fg=#1e66f5 bg=#eff1f5
@@ -79,13 +79,15 @@ L9 4-28 fg=#4c4f69 bg=#ccd0da bold
 L9 28-48 fg=#7c7f93 bg=#ccd0da
 L9 48-50 fg=#1e66f5 bg=#eff1f5
 L9 50-51 fg=#bcc0cc bg=#eff1f5
-L9 51-99 fg=#40a02b bg=#eff1f5
+L9 51-99 fg=#b5f0b0 bg=#eff1f5
 L9 99-100 fg=#bcc0cc bg=#eff1f5
 L10 0-4 fg=#1e66f5 bg=#eff1f5
 L10 4-30 fg=#4c4f69 bg=#eff1f5
 L10 30-49 fg=#7c7f93 bg=#eff1f5
 L10 49-50 fg=#1e66f5 bg=#eff1f5
-L10 50-100 fg=#bcc0cc bg=#eff1f5
+L10 50-51 fg=#bcc0cc bg=#eff1f5
+L10 51-99 fg=#7c7f93 bg=#eff1f5
+L10 99-100 fg=#bcc0cc bg=#eff1f5
 L11 0-4 fg=#1e66f5 bg=#eff1f5
 L11 4-27 fg=#fe640b bg=#eff1f5
 L11 27-49 fg=#7c7f93 bg=#eff1f5

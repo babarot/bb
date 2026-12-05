@@ -133,7 +133,10 @@ type Model struct {
 	// away an image (tea.Raw; a test records it instead).
 	kitty bool
 	cell  image.Point
-	gfx   func(seq string) tea.Cmd
+	// lowColor says the colors reach the terminal with fewer than 24
+	// bits: the image ID a placeholder carries in its color would change.
+	lowColor bool
+	gfx      func(seq string) tea.Cmd
 
 	width, height int
 	// light is true once the terminal says its background is light.

@@ -8,7 +8,7 @@
 │   build.sh                812B 26-12-05 08:30  ││```go                                           │
 │   photo.heic              2.3M 26-12-04 08:30  ││func main() {}                                  │
 │▎  README.md               4.0K 26-12-04 08:30  ││```                                             │
-│   red^[[31m.txt             5B 26-12-04 08:30  ││                                                │
+│   red^[[31m.txt             5B 26-12-04 08:30  ││(the first 57B of 4.0K)                         │
 │   release.tar.gz         29.6M 26-12-04 08:30  ││                                                │
 │   がぎ.txt                 12B 26-12-04 08:30  ││                                                │
 │                                                ││                                                │
@@ -85,7 +85,9 @@ L10 0-4 fg=#96bfff bg=#1e1e2e
 L10 4-30 fg=#e0e4f0 bg=#1e1e2e
 L10 30-49 fg=#8888a4 bg=#1e1e2e
 L10 49-50 fg=#96bfff bg=#1e1e2e
-L10 50-100 fg=#525270 bg=#1e1e2e
+L10 50-51 fg=#525270 bg=#1e1e2e
+L10 51-99 fg=#8888a4 bg=#1e1e2e
+L10 99-100 fg=#525270 bg=#1e1e2e
 L11 0-4 fg=#96bfff bg=#1e1e2e
 L11 4-27 fg=#ffc49a bg=#1e1e2e
 L11 27-49 fg=#8888a4 bg=#1e1e2e

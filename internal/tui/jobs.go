@@ -527,18 +527,26 @@ func (m *Model) sayLeft(p *pane) {
 // jobListWidth is the width of the job list.
 const jobListWidth = 44
 
+// jobListFits says the job list is drawn: no viewer covers the panes, and
+// they have room for it, with a job at least.
+func (m *Model) jobListFits() bool {
+	return m.view == nil && m.width >= jobListWidth+4 && m.bodyHeight() >= 5
+}
+
 // drawJobList is the list of the jobs running, floating at the bottom
 // right of the panes: it takes no key, so its frame is not in the accent
 // color. None is drawn when no job runs.
 func (m *Model) drawJobList() []string {
 	as := m.jobActivities()
-	if len(as) == 0 {
+	if len(as) == 0 || !m.jobListFits() {
 		return nil
+	}
+	// It leaves a line above it and one below, inside the body.
+	if room := m.bodyHeight() - 4; len(as) > room {
+		more := len(as) - room + 1
+		as = append(as[:room-1:room-1], fmt.Sprintf("and %d more, J", more))
 	}
 	width := jobListWidth
-	if m.width < width+4 {
-		return nil
-	}
 	inner := width - 4
 	var out []string
 	var top line

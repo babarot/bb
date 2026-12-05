@@ -2,18 +2,26 @@ package tui
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/ansi/kitty"
+
+	"github.com/babarot/bb/internal/engine"
+	"github.com/babarot/bb/internal/model"
 )
+
+func init() { previewDelay = 0 }
 
 // settle runs what the preview starts, as the program would, until it
 // starts nothing more. The commands of other parts (ticks, the engine's
@@ -154,7 +162,8 @@ func TestViewer(t *testing.T) {
 		t.Errorf("not scrolled:\n%s", screen(m))
 	}
 	press(m, "G")
-	if m.view.top != 100-m.viewerRoom() {
+	// The row says 4.0K, more than was read: a note says the text is cut.
+	if m.view.top != 101-m.viewerRoom() || !strings.Contains(screen(m), "(the first 700B of 4.0K)") {
 		t.Errorf("bottom: top %d", m.view.top)
 	}
 	press(m, "esc")
@@ -280,5 +289,91 @@ func TestPreviewMouse(t *testing.T) {
 	click(m, m.width-2, 2)
 	if m.view.top != 0 {
 		t.Errorf("↑ did not scroll the viewer: %d", m.view.top)
+	}
+}
+
+// A file changed under the cursor is read again; a read whose file the
+// cursor left is stopped.
+func TestPreviewRereadsAndCancels(t *testing.T) {
+	m, f := loaded(t)
+	f.files = map[string][]byte{"/home/me/src/bb/README.md": []byte("old")}
+	press(m, "v", "G", "k", "k", "k")
+	settle(m)
+	f.files["/home/me/src/bb/README.md"] = []byte("new")
+	entries := fixture()
+	for i := range entries {
+		if entries[i].Name == "README.md" {
+			entries[i].Size, entries[i].ModTime = 3, entries[i].ModTime.Add(time.Minute)
+		}
+	}
+	// As result does, but leaving the read to settle, as the program
+	// runs what Update returns.
+	m.update(eventMsg{View: leftView, Gen: f.gens[leftView], Listing: model.Listing{Path: f.last(leftView), Volume: model.Volume{FSType: "apfs", MountPoint: "/"}, Entries: entries}})
+	settle(m)
+	if s := screen(m); !strings.Contains(s, "│new") {
+		t.Errorf("the change is not shown:\n%s", s)
+	}
+	press(m, "k")
+	first := m.syncPreview()
+	press(m, "k")
+	m.syncPreview()
+	for _, msg := range msgs(first) {
+		if _, ok := msg.(peekedMsg); ok {
+			t.Error("the read for a file the cursor left was not stopped")
+		}
+	}
+}
+
+// msgs runs cmd and the commands it batches, and gives their messages.
+func msgs(cmd tea.Cmd) []tea.Msg {
+	if cmd == nil {
+		return nil
+	}
+	msg := cmd()
+	if b, ok := msg.(tea.BatchMsg); ok {
+		var out []tea.Msg
+		for _, c := range b {
+			out = append(out, msgs(c)...)
+		}
+		return out
+	}
+	return []tea.Msg{msg}
+}
+
+// Without 24-bit colors, or when the image cannot be encoded, an image is
+// drawn in half blocks.
+func TestImagesFallBack(t *testing.T) {
+	m, f := loaded(t)
+	m.gfx = func(string) tea.Cmd { t.Error("sent to the terminal"); return nil }
+	m.Update(uv.KittyGraphicsEvent{Options: kittyOptions(kittyQueryID), Payload: []byte("OK")})
+	m.Update(tea.ColorProfileMsg{}) // a profile other than 24-bit colors
+	f.files = map[string][]byte{"/home/me/src/bb/photo.heic": pngData(t, 200, 100)}
+	press(m, "v", "G", "k", "k", "k", "k")
+	settle(m)
+	if !strings.Contains(m.render(), "▀") {
+		t.Errorf("no half blocks:\n%s", screen(m))
+	}
+	m.lowColor = false
+	m.gfx = func(seq string) tea.Cmd { return nil }
+	m.encoded(encodedMsg{slot: &m.preview.slot, of: m.preview.cur, err: errors.New("no")})
+	m.preview.slot = imageSlot{of: m.preview.cur, failed: true}
+	settle(m)
+	if !strings.Contains(m.render(), "▀") || strings.Contains(screen(m), "drawing…") {
+		t.Errorf("a failed encode is not drawn:\n%s", screen(m))
+	}
+}
+
+// More jobs than the body has room for end in a line that says how many
+// more there are; the list stays inside the body.
+func TestJobListCap(t *testing.T) {
+	m, _ := loaded(t)
+	for i := range 40 {
+		id := uint64(i + 1)
+		m.jobs[id] = engine.Job{ID: id, Spec: engine.JobSpec{Kind: engine.JobCopy, Sources: []string{"/home/me/src/bb/docs"}, Dest: "/tmp"}, State: engine.JobRunning}
+		m.jobOrder = append(m.jobOrder, id)
+	}
+	jl := m.drawJobList()
+	if len(jl) != m.bodyHeight()-2 || !strings.Contains(ansi.Strip(jl[len(jl)-2]), "more, J") {
+		t.Errorf("%d lines for a body of %d:\n%s", len(jl), m.bodyHeight(), strings.Join(jl, "\n"))
 	}
 }

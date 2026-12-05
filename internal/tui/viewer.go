@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"image"
 	"path/filepath"
 
@@ -16,41 +17,37 @@ import (
 // image as large as the screen lets it. The nav keys scroll it; esc and
 // quit close it.
 
-// highlightMax is the most text the viewer highlights.
-const highlightMax = 1 << 20
+// highlightMax is the most text the viewer highlights; a longer text is
+// shown plain.
+const highlightMax = 256 << 10
 
-// viewState is the viewer open.
+// viewState is the viewer open: the file, what is read of it, and the
+// first line shown. ctx is done when it closes; rereading says the text is
+// being highlighted again for another theme.
 type viewState struct {
 	path, title string
+	size        int64
+	ctx         context.Context
+	cancel      context.CancelFunc
 	cur         *shown
-	lines       []string
+	rereading   bool
 	top         int
 	slot        imageSlot
 }
 
-// openViewer opens the viewer on the file under p's cursor.
+// openViewer opens the viewer on the file at path.
 func (m *Model) openViewer(path string, size int64) tea.Cmd {
-	m.view = &viewState{path: path, title: name.Display(filepath.Base(path))}
-	return m.peek(path, size, viewerHead, 0, true)
+	ctx, cancel := context.WithCancel(context.Background())
+	m.view = &viewState{path: path, title: name.Display(filepath.Base(path)), size: size, ctx: ctx, cancel: cancel}
+	return m.peek(ctx, path, size, viewerHead, 0, true)
 }
 
-// viewerLines are the lines of the viewer's text, made once.
+// viewerLines are the lines of the viewer's text.
 func (m *Model) viewerLines(v *viewState) []string {
-	s := v.cur
-	if v.lines != nil || s == nil || s.err != nil {
-		return v.lines
+	if v.cur == nil || v.cur.err != nil {
+		return nil
 	}
-	switch s.kind {
-	case preview.KindText:
-		if len(s.data) > highlightMax {
-			v.lines = preview.Plain(string(s.data))
-		} else {
-			v.lines = preview.Text(filepath.Base(s.path), string(s.data), m.palette())
-		}
-	case preview.KindBinary:
-		v.lines = preview.Hex(s.data)
-	}
-	return v.lines
+	return m.shownLines(v.cur)
 }
 
 // viewerKey takes a key while the viewer is open.
@@ -81,6 +78,7 @@ func (m *Model) scrollViewer(d int) {
 // closeViewer closes the viewer; its image is taken away.
 func (m *Model) closeViewer() tea.Cmd {
 	cmd := m.syncSlot(&m.view.slot, nil, image.Point{})
+	m.view.cancel()
 	m.view = nil
 	return cmd
 }

@@ -7,7 +7,9 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -41,51 +43,46 @@ const (
 // percent.
 const splitShare = 45
 
-// shown is a file's head as a preview or the viewer shows it.
+// shown is a file's head as a preview or the viewer shows it. Everything
+// that takes time (reading, decoding, highlighting) is done in the
+// command that reads it, never while drawing.
 type shown struct {
 	path string
 	kind preview.Kind
-	data []byte
 	err  error
 	img  image.Image
-	// size is the file's size, for the line under an image or a cut
-	// text.
-	size int64
-	// text caches the highlighted lines, for the theme they were made in.
-	text      []string
-	textLight bool
-	textReady bool
+	// size is the file's size, read the bytes the lines show of it: a
+	// note says so when they are fewer.
+	size, read int64
+	// lines are the text's lines as shown: highlighted or plain, or a hex
+	// dump; light is the theme they were made in.
+	lines []string
+	light bool
 	// blocks caches the image in half blocks, for the cells it was drawn
 	// in: drawing reads every pixel, and the screen is drawn often.
 	blocks     []string
 	blocksRoom image.Point
 }
 
-// lines are what s shows as text: highlighted text, or a hex dump.
+// shownLines are the lines of s's text, with a note when they show only
+// the head of the file.
 func (m *Model) shownLines(s *shown) []string {
-	if s.textReady && s.textLight == m.light {
-		return s.text
+	if s.read >= s.size || len(s.lines) == 0 {
+		return s.lines
 	}
-	switch s.kind {
-	case preview.KindText:
-		s.text = preview.Text(filepath.Base(s.path), string(s.data), m.palette())
-	case preview.KindBinary:
-		s.text = preview.Hex(s.data[:min(len(s.data), 4<<10)])
-	default:
-		s.text = nil
-	}
-	s.textReady, s.textLight = true, m.light
-	return s.text
+	note := m.st.label.Render(fmt.Sprintf("(the first %s of %s)", human(s.read), human(s.size)))
+	return append(slices.Clip(s.lines), note)
 }
 
 // previewState is the preview: whether it is on, and the file it shows.
 type previewState struct {
 	on bool
 	// gen numbers the reads, so that a read for a file the cursor left is
-	// dropped.
-	gen uint64
-	// want is the file the cursor is on, cur what is shown of it; cur is
-	// nil until it is read.
+	// dropped; cancel stops that read.
+	gen    uint64
+	cancel context.CancelFunc
+	// want is the file the cursor is on (its path, size and time, and the
+	// theme), cur what is shown of it; cur is nil until it is read.
 	want string
 	cur  *shown
 	slot imageSlot
@@ -100,45 +97,114 @@ type peekedMsg struct {
 	s      *shown
 }
 
-// peek reads path's head in a command: n bytes, more for an image.
-func (m *Model) peek(path string, size int64, n int, gen uint64, viewer bool) tea.Cmd {
-	eng := m.eng
+// previewDelay is how long the preview waits before it reads, so that
+// moving through files with a key held reads only where it stops.
+var previewDelay = 60 * time.Millisecond
+
+// How long highlighting may take, in the preview and in the viewer,
+// before the text is shown plain.
+const (
+	previewBudget = 500 * time.Millisecond
+	viewerBudget  = 2 * time.Second
+)
+
+// decoding lets one image be decoded at a time: an image can take a
+// hundred megabytes decoded.
+var decoding = make(chan struct{}, 1)
+
+// peek reads path's head in a command: n bytes, more for an image. It
+// stops, and gives nothing, once ctx is done.
+func (m *Model) peek(ctx context.Context, path string, size int64, n int, gen uint64, viewer bool) tea.Cmd {
+	eng, pal, light := m.eng, m.palette(), m.light
+	delay := previewDelay
+	if viewer {
+		delay = 0
+	}
 	return func() tea.Msg {
-		s := &shown{path: path, size: size}
-		s.data, s.err = eng.Peek(context.Background(), path, n)
-		if s.err == nil {
-			s.kind = preview.Detect(s.data)
-			if s.kind == preview.KindImage {
-				if int64(len(s.data)) < size && size <= previewImage {
-					s.data, s.err = eng.Peek(context.Background(), path, previewImage)
+		if delay > 0 {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(delay):
+			}
+		}
+		s := &shown{path: path, size: size, light: light}
+		data, err := eng.Peek(ctx, path, n)
+		if ctx.Err() != nil {
+			return nil
+		}
+		s.err = err
+		if err == nil {
+			s.kind = preview.Detect(data)
+		}
+		if s.kind == preview.KindImage {
+			if int64(len(data)) < size && size <= previewImage {
+				data, s.err = eng.Peek(ctx, path, previewImage)
+			}
+			if s.err == nil {
+				select {
+				case <-ctx.Done():
+					return nil
+				case decoding <- struct{}{}:
 				}
-				if s.err == nil {
-					// An image that cannot be decoded is shown as
-					// hex; one too large says so.
-					if s.img, s.err = preview.Decode(s.data); s.err != nil && !errors.Is(s.err, preview.ErrTooLarge) {
-						s.kind, s.err = preview.KindBinary, nil
-					}
+				if ctx.Err() == nil {
+					s.img, s.err = preview.Decode(data)
+				}
+				<-decoding
+				if ctx.Err() != nil {
+					return nil
+				}
+				// An image that cannot be decoded is shown as hex;
+				// one too large says so.
+				if s.err != nil && !errors.Is(s.err, preview.ErrTooLarge) {
+					s.kind, s.err = preview.KindBinary, nil
 				}
 			}
+		}
+		switch {
+		case s.err != nil:
+		case s.kind == preview.KindText:
+			s.read = int64(len(data))
+			if viewer && len(data) > highlightMax {
+				s.lines = preview.Plain(string(data))
+			} else {
+				budget := previewBudget
+				if viewer {
+					budget = viewerBudget
+				}
+				s.lines, _ = preview.TextUntil(ctx, filepath.Base(path), string(data), pal, time.Now().Add(budget))
+			}
+		case s.kind == preview.KindBinary:
+			hexMax := 4 << 10
+			if viewer {
+				hexMax = 1 << 20
+			}
+			s.read = int64(min(len(data), hexMax))
+			s.lines = preview.Hex(data[:s.read])
+		}
+		if ctx.Err() != nil {
+			return nil
 		}
 		return peekedMsg{gen: gen, viewer: viewer, s: s}
 	}
 }
 
 // previewTarget is the file under the active pane's cursor that the
-// preview shows, with its size; "" when there is none, as on a directory.
-func (m *Model) previewTarget() (string, int64, string) {
+// preview shows, with its size and a key that changes when the file does;
+// "" when there is none, as on a directory, with why.
+func (m *Model) previewTarget() (path string, size int64, key, why string) {
 	p := m.panes[m.active]
 	r, ok := p.current()
 	switch {
 	case !p.loaded || p.err != nil || !ok || r.gone:
-		return "", 0, ""
+		return "", 0, "", ""
 	case r.Kind == model.KindDir:
-		return "", 0, r.disp + "/ is a directory"
+		return "", 0, "", r.disp + "/ is a directory"
 	case r.Kind == model.KindOther:
-		return "", 0, r.disp + " is a device, a socket or a pipe"
+		return "", 0, "", r.disp + " is a device, a socket or a pipe"
 	}
-	return filepath.Join(p.path, r.Name), r.Size, ""
+	path = filepath.Join(p.path, r.Name)
+	return path, r.Size, fmt.Sprintf("%s\x00%d\x00%d", path, r.Size, r.ModTime.UnixNano()), ""
 }
 
 // syncPreview reads the file under the cursor when it is not the one
@@ -147,15 +213,32 @@ func (m *Model) syncPreview() tea.Cmd {
 	var cmds []tea.Cmd
 	pv := &m.preview
 	if pv.on && m.view == nil {
-		if path, size, _ := m.previewTarget(); path != pv.want {
-			pv.want = path
+		path, size, key, _ := m.previewTarget()
+		if path != "" {
+			key += fmt.Sprintf("\x00%t", m.light) // the highlight's colors
+		}
+		if key != pv.want {
+			if pv.cancel != nil {
+				pv.cancel()
+				pv.cancel = nil
+			}
+			// The same file, changed or in the other theme, stays shown
+			// until it is read again.
+			if pv.cur == nil || pv.cur.path != path {
+				pv.cur, pv.top = nil, 0
+			}
+			pv.want = key
 			pv.gen++
-			pv.cur = nil
-			pv.top = 0
 			if path != "" {
-				cmds = append(cmds, m.peek(path, size, previewHead, pv.gen, false))
+				ctx, cancel := context.WithCancel(context.Background())
+				pv.cancel = cancel
+				cmds = append(cmds, m.peek(ctx, path, size, previewHead, pv.gen, false))
 			}
 		}
+	}
+	if v := m.view; v != nil && v.cur != nil && v.cur.kind == preview.KindText && v.cur.light != m.light && !v.rereading {
+		v.rereading = true
+		cmds = append(cmds, m.peek(v.ctx, v.path, v.size, viewerHead, 0, true))
 	}
 	// One image at most is on the screen: the viewer's, else the
 	// preview's.
@@ -176,12 +259,12 @@ func (m *Model) syncPreview() tea.Cmd {
 func (m *Model) previewed(msg peekedMsg) {
 	if msg.viewer {
 		if m.view != nil && m.view.path == msg.s.path {
-			m.view.cur = msg.s
+			m.view.cur, m.view.rereading = msg.s, false
 		}
 		return
 	}
 	if msg.gen == m.preview.gen {
-		m.preview.cur = msg.s
+		m.preview.cur, m.preview.cancel = msg.s, nil
 	}
 }
 
@@ -227,7 +310,7 @@ func (m *Model) drawPreview(w, h int) []string {
 	pv := &m.preview
 	title := "preview"
 	var body []string
-	path, _, why := m.previewTarget()
+	path, _, _, why := m.previewTarget()
 	switch {
 	case why != "":
 		body = []string{m.st.label.Render(why)}
@@ -259,12 +342,12 @@ func (m *Model) shownBody(s *shown, slot *imageSlot, w, h int) []string {
 		info := m.st.label.Render(fmt.Sprintf("%d×%d pixels · %s", b.Dx(), b.Dy(), human(s.size)))
 		var lines []string
 		switch {
-		case m.kitty && m.pop != nil:
+		case m.drawsImages() && !slot.failed && m.pop != nil:
 			// Taken away while a popup is open; blank cells stay.
 			lines = make([]string, slot.rows)
-		case m.kitty && slot.sent:
+		case m.drawsImages() && !slot.failed && slot.sent:
 			lines = preview.Placeholders(slot.id, slot.cols, slot.rows)
-		case m.kitty:
+		case m.drawsImages() && !slot.failed:
 			lines = []string{m.st.label.Render("drawing…")}
 		default:
 			room := image.Pt(w, max(h-1, 1))
@@ -363,6 +446,9 @@ type imageSlot struct {
 	id, cols, rows int
 	seq            string
 	sent, encoding bool
+	// failed says the image could not be encoded: it is drawn in half
+	// blocks.
+	failed bool
 }
 
 // encodedMsg is an image encoded for the terminal.
@@ -378,7 +464,7 @@ type encodedMsg struct {
 // image anew when the image or its cells change, sends it when it can be
 // seen, and takes it away when not.
 func (m *Model) syncSlot(slot *imageSlot, s *shown, room image.Point) tea.Cmd {
-	if !m.kitty {
+	if !m.drawsImages() {
 		return nil
 	}
 	var cmds []tea.Cmd
@@ -389,6 +475,9 @@ func (m *Model) syncSlot(slot *imageSlot, s *shown, room image.Point) tea.Cmd {
 		}
 		*slot = imageSlot{}
 		return tea.Batch(cmds...)
+	}
+	if slot.failed && slot.of == s {
+		return nil // drawn in half blocks
 	}
 	b := s.img.Bounds()
 	cols, rows := preview.Cells(b.Dx(), b.Dy(), room.X, room.Y, m.cellPixels())
@@ -428,6 +517,7 @@ func (m *Model) encoded(msg encodedMsg) {
 	s.encoding = false
 	if msg.err != nil {
 		m.log.Debug("cannot encode an image", "err", msg.err.Error())
+		s.failed = true
 		return
 	}
 	s.id, s.seq = msg.id, msg.seq
@@ -457,6 +547,10 @@ func (m *Model) terminalAnswer(msg tea.Msg) bool {
 		if msg.Width > 0 && msg.Height > 0 {
 			m.cell = image.Pt(msg.Width, msg.Height)
 		}
+	case tea.ColorProfileMsg:
+		// The placeholders carry the image's ID in a 24-bit color, which
+		// a profile with fewer colors would change.
+		m.lowColor = msg.String() != "TrueColor"
 	case uv.KittyGraphicsEvent:
 		if msg.Options.ID == kittyQueryID && strings.HasPrefix(string(msg.Payload), "OK") && !m.set.NoPlaceholders {
 			m.kitty = true
@@ -538,3 +632,7 @@ func (m *Model) viewerScroller() scroller {
 		m.view.top = max(0, min(first, len(m.viewerLines(m.view))-room))
 	}}
 }
+
+// drawsImages says the terminal draws the images: it speaks the kitty
+// graphics protocol, and the colors that carry an image's ID reach it.
+func (m *Model) drawsImages() bool { return m.kitty && !m.lowColor }

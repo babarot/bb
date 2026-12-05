@@ -2,8 +2,10 @@ package preview
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -11,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -132,5 +135,57 @@ func TestDecodeRefusesHuge(t *testing.T) {
 	binary.BigEndian.PutUint32(data[29:33], crc32.ChecksumIEEE(data[12:29]))
 	if _, err := Decode(data); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("Decode = %v", err)
+	}
+}
+
+// Highlighting past its deadline gives the text plain.
+func TestTextUntilDeadline(t *testing.T) {
+	p, _ := theme.Get(theme.DefaultDark)
+	got, ok := TextUntil(context.Background(), "a.go", strings.Repeat("package main\n", 200), p, time.Now().Add(-time.Second))
+	if ok || len(got) != 200 || got[0] != "package main" {
+		t.Errorf("ok %v, %d lines, %q", ok, len(got), got[0])
+	}
+}
+
+// A text that a lexer takes minutes over is given up near the deadline.
+func TestTextUntilSlowLexer(t *testing.T) {
+	p, _ := theme.Get(theme.DefaultDark)
+	text := strings.Repeat("<a href='x'><script>", 64<<10/20)
+	start := time.Now()
+	got, ok := TextUntil(context.Background(), "slow.html", text, p, time.Now().Add(200*time.Millisecond))
+	limit := 2 * time.Second
+	if raceOn {
+		limit *= 20
+	}
+	if took := time.Since(start); took > limit {
+		t.Errorf("took %v", took)
+	}
+	if ok || len(got) != 1 {
+		t.Errorf("ok %v, %d lines", ok, len(got))
+	}
+}
+
+// Highlighting in pieces keeps every line, and colors each piece.
+func TestTextPieces(t *testing.T) {
+	p, _ := theme.Get(theme.DefaultDark)
+	var src strings.Builder
+	for i := range 2000 {
+		fmt.Fprintf(&src, "func f%d() {}\n", i)
+		if i%7 == 0 {
+			src.WriteString("\n")
+		}
+	}
+	got := Text("a.go", src.String(), p)
+	want := lines(src.String())
+	if len(got) != len(want) {
+		t.Fatalf("%d lines, want %d", len(got), len(want))
+	}
+	for i := range got {
+		if ansi.Strip(got[i]) != want[i] {
+			t.Fatalf("line %d: %q, want %q", i, ansi.Strip(got[i]), want[i])
+		}
+	}
+	if !strings.Contains(got[len(got)-1], fg(p.Mauve)) {
+		t.Errorf("the last piece is not colored: %q", got[len(got)-1])
 	}
 }

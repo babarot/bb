@@ -14,20 +14,27 @@ import (
 	"golang.org/x/image/draw"
 )
 
-// MaxPixels is the most pixels an image may have to be decoded: a small
-// file can say it is huge, and decoding it would take all the memory.
-const MaxPixels = 64 << 20
+// MaxBytes is the most memory a decoded image may take: a small file can
+// say it is huge, and decoding it would take all the memory.
+const MaxBytes = 128 << 20
 
-// ErrTooLarge is the error of an image with more than MaxPixels.
+// ErrTooLarge is the error of an image larger than MaxBytes decoded.
 var ErrTooLarge = errors.New("too large to show")
 
-// Decode decodes the image data holds, unless it has more than MaxPixels.
+// Decode decodes the image data holds, unless it would take more than
+// MaxBytes.
 func Decode(data []byte) (image.Image, error) {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
-	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > MaxPixels/cfg.Height {
+	// 4 bytes a pixel, 8 for 16 bits a channel.
+	bpp := 4
+	switch cfg.ColorModel {
+	case color.RGBA64Model, color.NRGBA64Model, color.Gray16Model:
+		bpp = 8
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > MaxBytes/bpp/cfg.Height {
 		return nil, fmt.Errorf("%d×%d pixels: %w", cfg.Width, cfg.Height, ErrTooLarge)
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))

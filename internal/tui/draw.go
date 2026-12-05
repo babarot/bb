@@ -80,7 +80,7 @@ func (m *Model) frame() (string, *tea.Cursor) {
 		if m.view != nil {
 			layers = append(layers, m.rawLayer(layerViewer, m.drawViewer(), 0, 1, dim).Z(1))
 		}
-		if jl := m.drawJobList(); len(jl) > 0 && m.view == nil {
+		if jl := m.drawJobList(); len(jl) > 0 {
 			w := ansi.StringWidth(jl[0])
 			layers = append(layers, layer(layerJobs, jl, m.width-w-1, 1+bodyH-len(jl)-1).Z(1))
 		}
@@ -589,7 +589,7 @@ func (m *Model) status() string {
 // activities is the work in progress the status line shows: the jobs,
 // when the job list is not drawn.
 func (m *Model) activities() []string {
-	if m.view == nil && m.width >= jobListWidth+4 {
+	if m.jobListFits() {
 		return nil // the job list shows them
 	}
 	return m.jobActivities()
