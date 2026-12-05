@@ -128,6 +128,9 @@ const (
 const (
 	maxLocalReads   = 8
 	maxNetworkReads = 2
+	// maxVolumeCalls is how many calls that say what a path is on run at
+	// once.
+	maxVolumeCalls = 4
 )
 
 // priority orders the reads waiting for a kind of volume: what the user
@@ -185,7 +188,13 @@ type Engine struct {
 	// read for its own.
 	gens, reads uint64
 
-	local, network *limiter
+	local *limiter
+	// network are the limiters of the network volumes, by mount point:
+	// reads stuck on a mount that does not answer hold only its places.
+	network   map[string]*limiter
+	networkMu sync.Mutex
+	// volumes are the places of the calls that say what a path is on.
+	volumes chan struct{}
 
 	events *queue
 	stops  []func()
@@ -253,7 +262,8 @@ func New(fsys FS, opt Options) *Engine {
 		holds:   map[string]*hold{},
 		idle:    closedChan(),
 		local:   newLimiter(maxLocalReads),
-		network: newLimiter(maxNetworkReads),
+		network: map[string]*limiter{},
+		volumes: make(chan struct{}, maxVolumeCalls),
 		events:  newQueue(ctx),
 		run:     opt.Run,
 		trash:   opt.Trash,
@@ -453,11 +463,33 @@ func (e *Engine) schedule(v View, vw *view, p priority) {
 	go e.read(ctx, v, vw.reading, vw.gen, vw.path, vw.vol, p)
 }
 
+// networkLimiter is the limiter of the network volume mounted at mount.
+func (e *Engine) networkLimiter(mount string) *limiter {
+	e.networkMu.Lock()
+	defer e.networkMu.Unlock()
+	l, ok := e.network[mount]
+	if !ok {
+		l = newLimiter(maxNetworkReads)
+		e.network[mount] = l
+	}
+	return l
+}
+
 // read reads path for v's open gen, and sends the result if gen is still
 // v's latest.
 func (e *Engine) read(ctx context.Context, v View, id, gen uint64, path string, vol *model.Volume, p priority) {
 	if vol == nil {
+		// statfs on a mount that does not answer does not return, and
+		// cannot be stopped: a few at once, so that moving in and out of
+		// such a mount does not leave more and more of them.
+		select {
+		case e.volumes <- struct{}{}:
+		case <-ctx.Done():
+			e.finish(v, id, gen, path, &model.Volume{}, nil, ctx.Err(), p, time.Now())
+			return
+		}
 		got, err := e.fs.Volume(path)
+		<-e.volumes
 		if err != nil {
 			// Taken as local: the read that follows says what is wrong.
 			e.log.Debug("volume unknown", logging.KeyDir, path, logging.KeyErr, err.Error())
@@ -466,7 +498,7 @@ func (e *Engine) read(ctx context.Context, v View, id, gen uint64, path string, 
 	}
 	lim := e.local
 	if vol.Network {
-		lim = e.network
+		lim = e.networkLimiter(vol.MountPoint)
 	}
 	var entries []model.Entry
 	err := lim.acquire(ctx, p)

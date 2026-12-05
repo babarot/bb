@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -37,6 +38,11 @@ type fakeFS struct {
 	// stuck are paths whose reads wait for their gate even when canceled,
 	// as a system call on a network volume that does not answer.
 	stuck map[string]bool
+	// volumeGates are paths whose Volume waits for its gate;
+	// volumeCalls and mostVolumeCalls count the calls in Volume now and
+	// the most there were at once.
+	volumeGates                  map[string]chan struct{}
+	volumeCalls, mostVolumeCalls int
 	// watchable are the paths Watch accepts; the others are refused, and
 	// polled. watches are the live watches by path, stopped the stopped
 	// ones.
@@ -118,9 +124,20 @@ func (f *fakeFS) ReadDir(ctx context.Context, path string) ([]model.Entry, error
 
 func (f *fakeFS) Volume(path string) (model.Volume, error) {
 	f.mu.Lock()
+	gate := f.volumeGates[path]
+	f.volumeCalls++
+	f.mostVolumeCalls = max(f.mostVolumeCalls, f.volumeCalls)
+	f.mu.Unlock()
+	if gate != nil {
+		<-gate // a mount that does not answer: not even cancelled
+	}
+	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.volumeCalls--
 	if f.network[path] {
-		return model.Volume{Network: true, FSType: "smbfs"}, nil
+		// The first directory is the mount point.
+		mount := "/" + strings.SplitN(strings.TrimPrefix(path, "/"), "/", 2)[0]
+		return model.Volume{Network: true, FSType: "smbfs", MountPoint: mount}, nil
 	}
 	return model.Volume{FSType: "apfs"}, nil
 }
@@ -852,4 +869,69 @@ func (f *fakeFS) RemoveTree(context.Context, string, func(string, int64)) error 
 func (f *fakeFS) XattrsKept(string, string) (bool, error) { return true, nil }
 func (f *fakeFS) CopyFile(context.Context, string, string, func(int64)) (model.CopyResult, error) {
 	return model.CopyResult{}, errors.ErrUnsupported
+}
+
+// Reads stuck on a network mount that does not answer hold only that
+// mount's places: another mount's reads go on.
+func TestStuckMountHoldsOnlyItself(t *testing.T) {
+	f := newFakeFS()
+	var opens []func()
+	for i := range maxNetworkReads {
+		p := "/slow/" + string(rune('a'+i))
+		f.set(p, "n")
+		f.network[p] = true
+		f.stuck[p] = true
+		opens = append(opens, f.gate(p))
+	}
+	f.set("/fast/x", "n")
+	f.network["/fast/x"] = true
+	e, _ := start(t, f)
+	for i := range maxNetworkReads {
+		e.Open(View(10+i), "/slow/"+string(rune('a'+i)))
+	}
+	for range maxNetworkReads {
+		<-f.started
+	}
+	gen := e.Open(1, "/fast/x")
+	timeout := time.After(5 * time.Second)
+	for {
+		select {
+		case ev := <-e.Events():
+			if ev.View == 1 && ev.Gen == gen {
+				for _, open := range opens {
+					open()
+				}
+				idle(t, e)
+				return
+			}
+		case <-timeout:
+			t.Fatal("a read of another mount waited for the stuck one")
+		}
+	}
+}
+
+// Moving again and again into a mount whose statfs does not return
+// leaves only a few calls stuck in it.
+func TestStuckVolumeCallsAreBounded(t *testing.T) {
+	f := newFakeFS()
+	gate := make(chan struct{})
+	f.volumeGates = map[string]chan struct{}{}
+	for i := range 20 {
+		p := "/dead/" + strconv.Itoa(i)
+		f.set(p, "n")
+		f.volumeGates[p] = gate
+	}
+	e, _ := start(t, f)
+	for i := range 20 {
+		e.Open(View(1+i%2), "/dead/"+strconv.Itoa(i))
+	}
+	time.Sleep(200 * time.Millisecond)
+	f.mu.Lock()
+	most := f.mostVolumeCalls
+	f.mu.Unlock()
+	if most > maxVolumeCalls {
+		t.Errorf("%d calls stuck at once, want at most %d", most, maxVolumeCalls)
+	}
+	close(gate)
+	idle(t, e)
 }
