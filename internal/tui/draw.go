@@ -762,6 +762,9 @@ type styles struct {
 	arrow, track, thumb            lipgloss.Style
 	info, refusal, failure         lipgloss.Style
 	logTitle, logMsg               lipgloss.Style
+	// The job list: a name a job acts on, the filled part of its bar, and
+	// how far it is.
+	jobName, jobBar, jobStat lipgloss.Style
 	// The screen under a popup, and the popup's parts.
 	dimAll, pop, popTitle, popPrompt, popText, popNote, popSel, popSelNote lipgloss.Style
 	// fgSGR and bgSGR set the text color and the background, for text
@@ -810,6 +813,9 @@ func newStyles(p theme.Palette) styles {
 		failure:     fg(p.Red),
 		logTitle:    fg(p.Subtext0).Bold(true),
 		logMsg:      fg(p.Subtext1),
+		jobName:     fg(p.Text).Bold(true),
+		jobBar:      fg(p.Blue),
+		jobStat:     fg(p.Subtext0),
 		dimAll:      fg(p.Surface1),
 		pop:         base,
 		popTitle:    fg(p.Text).Bold(true),

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/babarot/bb/internal/engine"
 	"github.com/babarot/bb/internal/model"
@@ -548,44 +549,182 @@ func (m *Model) sayLeft(p *tab) {
 	m.line.Say(m.now(), "files left by a stopped bb are marked: delete them if not needed (on some volumes it may also leave an empty file or directory under a real name)")
 }
 
-// jobListWidth is the width of the job list.
-const jobListWidth = 44
+// The width of the job list: a share of the screen, kept between a least
+// and a most. It follows the screen alone, so that it does not change while
+// the list is shown, as jobs come and go; a name wider than it is cut.
+const (
+	jobListMinWidth = 44
+	jobListMaxWidth = 72
+	jobListShare    = 45 // percent of the screen
+)
+
+// jobListWidth is the width of the job list on this screen.
+func (m *Model) jobListWidth() int {
+	return min(max(m.width*jobListShare/100, jobListMinWidth), jobListMaxWidth)
+}
+
+// jobKindWidth is the width the kind of a job is padded to, so that the
+// names start in one column: that of the longest kind, extract.
+const jobKindWidth = len("extract")
 
 // jobListFits says the job list is drawn: no viewer covers the panes, and
 // they have room for it, with a job at least.
 func (m *Model) jobListFits() bool {
-	return m.view == nil && m.width >= jobListWidth+4 && m.bodyHeight() >= 5
+	return m.view == nil && m.width >= jobListMinWidth+4 && m.bodyHeight() >= 6
 }
 
 // drawJobList is the list of the jobs running, floating at the bottom
 // right of the panes: it takes no key, so its frame is not in the accent
-// color. None is drawn when no job runs.
+// color. None is drawn when no job runs. Each job takes two lines: its
+// kind and what it acts on, then its progress.
 func (m *Model) drawJobList() []string {
-	as := m.jobActivities()
-	if len(as) == 0 || !m.jobListFits() {
+	if !m.jobListFits() {
 		return nil
 	}
-	// It leaves a line above it and one below, inside the body.
-	if room := m.bodyHeight() - 4; len(as) > room {
-		more := len(as) - room + 1
-		as = append(as[:room-1:room-1], fmt.Sprintf("and %d more, J", more))
-	}
-	width := jobListWidth
+	width := m.jobListWidth()
 	inner := width - 4
+	var jobs [][]line
+	for _, id := range m.jobOrder {
+		if j := m.jobs[id]; !j.Ended() {
+			jobs = append(jobs, m.jobLines(j, inner))
+		}
+	}
+	if len(jobs) == 0 {
+		return nil
+	}
+	// It leaves a line above it and one below, inside the body; when the
+	// jobs do not fit, the last line says how many more there are.
+	room := m.bodyHeight() - 4
+	var rows []line
+	if len(jobs)*2 <= room {
+		for _, j := range jobs {
+			rows = append(rows, j...)
+		}
+	} else {
+		n := (room - 1) / 2
+		for _, j := range jobs[:n] {
+			rows = append(rows, j...)
+		}
+		var more line
+		more.add(m.st.dim, fmt.Sprintf("and %d more, J", len(jobs)-n))
+		rows = append(rows, more)
+	}
 	var out []string
 	var top line
 	top.add(m.st.border, "╭ ")
 	top.add(m.st.pathOff, "jobs")
 	top.add(m.st.border, " "+strings.Repeat("─", inner-4)+"╮")
 	out = append(out, top.fill(m.st.base, width))
-	for _, a := range as {
+	for _, r := range rows {
 		var l line
 		l.add(m.st.border, "│ ")
-		l.add(m.st.text, fit(a, inner))
+		l.addLine(line{s: r.fill(m.st.base, inner), w: inner})
 		l.add(m.st.border, " │")
 		out = append(out, l.fill(m.st.base, width))
 	}
 	var bottom line
 	bottom.add(m.st.border, "╰"+strings.Repeat("─", width-2)+"╯")
 	return append(out, bottom.fill(m.st.base, width))
+}
+
+// jobLines are the two lines of a job in the job list, inner cells wide:
+// its kind and what it acts on, then a bar and how far it is, or why it
+// does not go on.
+func (m *Model) jobLines(j engine.Job, inner int) []line {
+	var first line
+	first.add(m.st.label, fmt.Sprintf("%-*s ", jobKindWidth, j.Spec.Kind.String()))
+	nameW := inner - first.w
+	if n, one := jobName(j); one {
+		// A name is quoted, so that where it starts and ends shows, spaces
+		// at its ends included; a count of items is not a name.
+		head, tail, cut := cutMiddle(n, nameW-2)
+		first.add(m.st.label, `"`)
+		first.add(m.st.jobName, head)
+		if cut {
+			first.add(m.st.label, "…")
+			first.add(m.st.jobName, tail)
+		}
+		first.add(m.st.label, `"`)
+	} else {
+		first.add(m.st.jobName, fit(n, nameW))
+	}
+
+	var second line
+	second.pad(m.st.base, jobKindWidth+1)
+	rest := inner - second.w
+	switch j.State {
+	case engine.JobWaiting:
+		second.add(m.st.dim, fit("waiting for another job", rest))
+		return []line{first, second}
+	case engine.JobAsking:
+		ask := "asks: a file is in the way"
+		if keys := m.km.Keys("jobs"); len(keys) > 0 {
+			ask += ", " + keys[0]
+		}
+		second.add(m.st.refusal, fit(ask, rest))
+		return []line{first, second}
+	}
+	var done float64
+	var amount string
+	switch {
+	case j.Total > 0:
+		done = float64(j.Bytes) / float64(j.Total)
+		amount = human(j.Bytes) + "/" + human(j.Total)
+	case j.ItemsTotal > 0:
+		done = float64(j.Items) / float64(j.ItemsTotal)
+		amount = fmt.Sprintf("%d/%d", j.Items, j.ItemsTotal)
+	default:
+		second.add(m.st.dim, "…") // not yet counted
+		return []line{first, second}
+	}
+	done = min(done, 1)
+	stats := fmt.Sprintf("%3d%% %s", int(done*100), amount)
+	barW := max(rest-1-len(stats), 0)
+	m.addBar(&second, done, barW)
+	second.add(m.st.base, " ")
+	second.add(m.st.jobStat, stats)
+	return []line{first, second}
+}
+
+// addBar adds a bar w cells wide, filled to done (0 to 1) in half cells.
+func (m *Model) addBar(l *line, done float64, w int) {
+	halves := int(done*float64(w*2) + 0.5)
+	full, half := halves/2, halves%2
+	l.add(m.st.jobBar, strings.Repeat("━", full))
+	if half == 1 {
+		l.add(m.st.jobBar, "╸")
+	}
+	l.add(m.st.track, strings.Repeat("━", w-full-half))
+}
+
+// jobName is what a job acts on, as jobItems says it, and whether it is
+// one name rather than a count of items.
+func jobName(j engine.Job) (string, bool) {
+	paths := j.Spec.Sources
+	if j.Spec.Kind == engine.JobMkdir {
+		paths = []string{j.Spec.Dest}
+	}
+	return jobItems(j), len(paths) == 1
+}
+
+// cutMiddle cuts s to w cells by putting "…" in its middle, keeping its
+// extension and a few cells before it: the start and the end of a file
+// name are what tell it apart. It returns what goes before and after the
+// "…", and whether s was cut; when not, head is s whole.
+func cutMiddle(s string, w int) (head, tail string, cut bool) {
+	sw := ansi.StringWidth(s)
+	if sw <= w {
+		return s, "", false
+	}
+	if w <= 1 {
+		return "", "", w == 1
+	}
+	ext := filepath.Ext(s)
+	if len(ext) > 6 || ext == s {
+		ext = ""
+	}
+	tailW := min(ansi.StringWidth(ext)+6, (w-1)/2)
+	tail = ansi.TruncateLeft(s, sw-tailW, "")
+	head = ansi.Truncate(s, w-1-ansi.StringWidth(tail), "")
+	return head, tail, true
 }

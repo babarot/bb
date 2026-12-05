@@ -373,7 +373,8 @@ func TestJobListCap(t *testing.T) {
 		m.jobOrder = append(m.jobOrder, id)
 	}
 	jl := m.drawJobList()
-	if len(jl) != m.bodyHeight()-2 || !strings.Contains(ansi.Strip(jl[len(jl)-2]), "more, J") {
+	// Each job takes two lines, so a line may be left over.
+	if n := len(jl); n > m.bodyHeight()-2 || n < m.bodyHeight()-3 || !strings.Contains(ansi.Strip(jl[n-2]), "and 35 more, J") {
 		t.Errorf("%d lines for a body of %d:\n%s", len(jl), m.bodyHeight(), strings.Join(jl, "\n"))
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/babarot/bb/internal/engine"
 	"github.com/babarot/bb/internal/model"
@@ -121,8 +122,8 @@ func TestConflict(t *testing.T) {
 	if m.pop != nil {
 		t.Fatal("esc did not put it aside")
 	}
-	if !strings.Contains(screen(m), "asks, J") {
-		t.Errorf("the status line does not say it asks:\n%s", screen(m))
+	if !strings.Contains(screen(m), "asks: a file is in the way, J") {
+		t.Errorf("the job list does not say it asks:\n%s", screen(m))
 	}
 	keys(m, "J", "enter")
 	if _, ok := m.pop.(*conflictPopup); !ok {
@@ -161,7 +162,7 @@ func TestJobEnd(t *testing.T) {
 	m, f := loaded(t)
 	keys(m, "c")
 	jobEvent(m, engine.Job{ID: 1, Spec: f.started[0], State: engine.JobRunning, Bytes: 50, Total: 200})
-	if !strings.Contains(screen(m), "│ copy docs 25%") || len(m.activities()) != 0 {
+	if s := screen(m); !strings.Contains(s, `│ copy    "docs"`) || !strings.Contains(s, "━  25% 50B/200B │") || len(m.activities()) != 0 {
 		t.Errorf("progress not in the job list:\n%s", screen(m))
 	}
 	jobEvent(m, engine.Job{ID: 1, Spec: f.started[0], State: engine.JobDone,
@@ -231,3 +232,55 @@ func TestLeftFiles(t *testing.T) {
 }
 
 var _ = tea.Quit
+
+// The job list is a share of the screen, kept between a least and a most
+// width, and keeps its width while jobs end.
+func TestJobListWidth(t *testing.T) {
+	long := "Summer Trip 2026 - Day 03 (Kyoto Station) - full uncut master.mp4"
+	for _, c := range []struct{ screen, want int }{{80, 44}, {100, 45}, {140, 63}, {200, 72}} {
+		m, _ := loaded(t)
+		m.Update(tea.WindowSizeMsg{Width: c.screen, Height: 24})
+		jobEvent(m, engine.Job{ID: 1, Spec: engine.JobSpec{Kind: engine.JobCopy, Sources: []string{"/a/" + long}, Dest: "/b"}, State: engine.JobRunning, Bytes: 1, Total: 4})
+		jobEvent(m, engine.Job{ID: 2, Spec: engine.JobSpec{Kind: engine.JobMove, Sources: []string{"/a/x", "/a/y"}, Dest: "/b"}, State: engine.JobRunning, Items: 1, ItemsTotal: 2})
+		jl := m.drawJobList()
+		if w := ansi.StringWidth(jl[0]); w != c.want {
+			t.Errorf("on %d cells, the list is %d wide, want %d", c.screen, w, c.want)
+		}
+		for _, l := range jl {
+			if w := ansi.StringWidth(l); w != c.want {
+				t.Errorf("a line %d wide in a list %d wide: %q", w, c.want, ansi.Strip(l))
+			}
+		}
+		// A long name is cut in its middle, keeping its extension, and is
+		// quoted; a count of items is not.
+		if s := ansi.Strip(strings.Join(jl, "\n")); !strings.Contains(s, `"Summer Trip`) || !strings.Contains(s, `master.mp4"`) || !strings.Contains(s, "…") || strings.Contains(s, `"2 items"`) {
+			t.Errorf("on %d cells:\n%s", c.screen, s)
+		}
+		jobEvent(m, engine.Job{ID: 1, Spec: engine.JobSpec{Kind: engine.JobCopy, Sources: []string{"/a/" + long}, Dest: "/b"}, State: engine.JobDone})
+		if jl := m.drawJobList(); ansi.StringWidth(jl[0]) != c.want {
+			t.Errorf("on %d cells, the list changed its width as a job ended", c.screen)
+		}
+	}
+}
+
+func TestCutMiddle(t *testing.T) {
+	for _, c := range []struct {
+		s          string
+		w          int
+		head, tail string
+		cut        bool
+	}{
+		{"short.txt", 20, "short.txt", "", false},
+		{"Summer Trip 2026 - Day 03 (Kyoto Station).mp4", 30, "Summer Trip 2026 - ", "ation).mp4", true},
+		{"夏休み 京都 3日目 ダイジェスト版.mov", 20, "夏休み 京", "スト版.mov", true},
+		{"no extension at all here", 12, "no ext", " here", true},
+	} {
+		head, tail, cut := cutMiddle(c.s, c.w)
+		if head != c.head || tail != c.tail || cut != c.cut {
+			t.Errorf("cutMiddle(%q, %d) = %q, %q, %v; want %q, %q, %v", c.s, c.w, head, tail, cut, c.head, c.tail, c.cut)
+		}
+		if cut && ansi.StringWidth(head)+1+ansi.StringWidth(tail) > c.w {
+			t.Errorf("cutMiddle(%q, %d) is wider than %d", c.s, c.w, c.w)
+		}
+	}
+}
