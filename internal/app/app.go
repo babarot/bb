@@ -133,24 +133,13 @@ func start(dir, cfgPath string, debug bool, stderr io.Writer) int {
 	if lerr != nil {
 		log.Warn("the layout kept is not read; the default is used", logging.KeyErr, lerr.Error())
 	}
-	err = tui.Run(context.Background(), eng, km, log, tui.Settings{
-		Layout: tui.Layout{Left: layout.Left, Split: layout.Split},
-		SaveLayout: func(l tui.Layout) error {
-			return store.SaveLayout(layoutPath, store.Layout{Left: l.Left, Split: l.Split})
-		},
-		ThemeDark: cfg.Theme.Dark, ThemeLight: cfg.Theme.Light,
-		Dir: dir, Home: home, Trash: cfg.Trash.Command, Records: recs, Run: run,
-		PreviewSplit: cfg.Preview.Position == "split",
-		TabNumbers:   cfg.Tabs.ShowNumbers,
-		NewTabDir:    cfg.Tabs.NewDir,
-		Migemo:       migemoLoader(cfg.Search.MigemoDict, home),
-		Actions:      tuiActions(cfg.Actions),
-		Editor:       editor(os.Getenv("EDITOR")),
-		Open:         opener(runtime.GOOS),
-		// WezTerm answers the kitty graphics query but does not draw the
-		// placeholders; a multiplexer may set TERM_PROGRAM to itself.
-		NoPlaceholders: os.Getenv("TERM_PROGRAM") == "WezTerm" || os.Getenv("WEZTERM_PANE") != "",
-	})
+	set := screenSettings(cfg, dir, home, os.Getenv)
+	set.Layout = tui.Layout{Left: layout.Left, Split: layout.Split}
+	set.SaveLayout = func(l tui.Layout) error {
+		return store.SaveLayout(layoutPath, store.Layout{Left: l.Left, Split: l.Split})
+	}
+	set.Records, set.Run = recs, run
+	err = tui.Run(context.Background(), eng, km, log, set)
 	if err != nil {
 		log.Error("the screen stopped", logging.KeyErr, err.Error())
 		fmt.Fprintf(stderr, "bb: %v\n", err)
@@ -158,6 +147,25 @@ func start(dir, cfgPath string, debug bool, stderr io.Writer) int {
 	}
 	log.Info("quit")
 	return 0
+}
+
+// screenSettings are the settings of the screen that come from the config
+// file and the environment, bb started in dir.
+func screenSettings(cfg config.File, dir, home string, getenv func(string) string) tui.Settings {
+	return tui.Settings{
+		ThemeDark: cfg.Theme.Dark, ThemeLight: cfg.Theme.Light,
+		Dir: dir, Home: home, Trash: cfg.Trash.Command,
+		PreviewSplit: cfg.Preview.Position == "split",
+		TabNumbers:   cfg.Tabs.ShowNumbers,
+		NewTabDir:    cfg.Tabs.NewDir,
+		Migemo:       migemoLoader(cfg.Search.MigemoDict, home),
+		Actions:      tuiActions(cfg.Actions),
+		Editor:       editor(getenv("EDITOR")),
+		Open:         opener(runtime.GOOS),
+		// WezTerm answers the kitty graphics query but does not draw the
+		// placeholders; a multiplexer may set TERM_PROGRAM to itself.
+		NoPlaceholders: getenv("TERM_PROGRAM") == "WezTerm" || getenv("WEZTERM_PANE") != "",
+	}
 }
 
 // setup reads the config file at path, makes the keymap from it, and sets

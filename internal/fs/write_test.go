@@ -438,3 +438,84 @@ func TestWriteNew(t *testing.T) {
 		t.Error("a failed write was left")
 	}
 }
+
+// Without an exclusive rename, the placeholder taking a name is checked
+// before the rename over it: a file another program put at the name in
+// that moment is not replaced, and a rename that fails leaves nothing of
+// the placeholder, nor of what another program wrote into it.
+func TestPlaceholderTakenMeanwhile(t *testing.T) {
+	noExclusive = true
+	t.Cleanup(func() { noExclusive, placeholderAt = false, nil })
+	for _, dir := range []bool{false, true} {
+		root := t.TempDir()
+		from, to := filepath.Join(root, "from"), filepath.Join(root, "to")
+		mk := func() {
+			if dir {
+				if err := os.Mkdir(from, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				write(t, filepath.Join(from, "in"), "in")
+			} else {
+				write(t, from, "from")
+			}
+		}
+
+		// Another file in the placeholder's place.
+		mk()
+		placeholderAt = func(step placeholderStep, to string) {
+			if step == placeholderMade {
+				_ = os.Remove(to)
+				write(t, to, "theirs")
+			}
+		}
+		if err := (Disk{}).Commit(from, to); !errors.Is(err, iofs.ErrExist) {
+			t.Errorf("dir %v: committed over another file: %v", dir, err)
+		}
+		if _, err := os.Lstat(from); err != nil || read(t, to) != "theirs" {
+			t.Errorf("dir %v: their file or the source was lost", dir)
+		}
+		_ = os.RemoveAll(to)
+		_ = os.RemoveAll(from)
+
+		// The source gone before the rename: the placeholder is removed.
+		placeholderAt = func(step placeholderStep, _ string) {
+			if step == placeholderChecked {
+				_ = os.RemoveAll(from)
+			}
+		}
+		mk()
+		if err := (Disk{}).Commit(from, to); err == nil {
+			t.Errorf("dir %v: committed a source that is gone", dir)
+		}
+		if _, err := os.Lstat(to); err == nil {
+			t.Errorf("dir %v: the placeholder was left", dir)
+		}
+
+		// Written into by another program once checked, then the rename
+		// fails: what they wrote stays.
+		_ = os.RemoveAll(to)
+		mk()
+		placeholderAt = func(step placeholderStep, to string) {
+			if step != placeholderChecked {
+				return
+			}
+			_ = os.RemoveAll(from)
+			if dir {
+				write(t, filepath.Join(to, "theirs"), "theirs")
+			} else if err := os.WriteFile(to, []byte("theirs"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := (Disk{}).Commit(from, to); err == nil || errors.Is(err, iofs.ErrExist) {
+			t.Errorf("dir %v: not stopped by the rename: %v", dir, err)
+		}
+		got := to
+		if dir {
+			got = filepath.Join(to, "theirs")
+		}
+		if _, err := os.Lstat(got); err != nil || read(t, got) != "theirs" {
+			t.Errorf("dir %v: what another program wrote was removed", dir)
+		}
+		placeholderAt = nil
+	}
+}

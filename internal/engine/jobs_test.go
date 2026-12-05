@@ -52,6 +52,34 @@ type disk struct {
 	// exchangeMaybe makes an exchange swap the files, then fail without
 	// telling whether it took effect.
 	exchangeMaybe bool
+	// exchangeErr makes an exchange fail with it, swapping nothing.
+	exchangeErr error
+	// noWatch makes Watch fail.
+	noWatch bool
+	// commitErr, when it gives an error for a commit, makes the commit
+	// fail with it, moving nothing.
+	commitErr func(from, to string) error
+	// removeErr, when it gives an error for a path, makes Remove fail
+	// with it, removing nothing.
+	removeErr func(path string) error
+}
+
+// Watch fails with noWatch set: the directory is then only read again
+// when asked to, or on a poll.
+func (d *disk) Watch(path string, entries int) (<-chan struct{}, func(), error) {
+	if d.noWatch {
+		return nil, nil, errors.ErrUnsupported
+	}
+	return d.Disk.Watch(path, entries)
+}
+
+func (d *disk) Remove(path string) error {
+	if d.removeErr != nil {
+		if err := d.removeErr(path); err != nil {
+			return err
+		}
+	}
+	return d.Disk.Remove(path)
 }
 
 func (d *disk) Volume(path string) (model.Volume, error) {
@@ -70,6 +98,11 @@ func (d *disk) Commit(from, to string) error {
 	if cross != "" && policy.Inside(cross, from) != policy.Inside(cross, to) {
 		return &os.LinkError{Op: "rename", Old: from, New: to, Err: model.ErrCrossDevice}
 	}
+	if d.commitErr != nil {
+		if err := d.commitErr(from, to); err != nil {
+			return err
+		}
+	}
 	err := d.Disk.Commit(from, to)
 	if err == nil && maybe != "" && filepath.Base(to) == maybe {
 		return &os.LinkError{Op: "rename", Old: from, New: to, Err: model.ErrMaybeDone}
@@ -78,6 +111,9 @@ func (d *disk) Commit(from, to string) error {
 }
 
 func (d *disk) CommitTemp(from, to string) error {
+	if d.commitErr != nil && d.commitErr(from, to) != nil {
+		return d.Commit(from, to)
+	}
 	if d.maybeDone != "" && filepath.Base(to) == d.maybeDone {
 		return d.Commit(from, to)
 	}
@@ -93,6 +129,9 @@ func (d *disk) Exchange(a, b string) error {
 	}
 	if d.noExchange {
 		return errors.ErrUnsupported
+	}
+	if d.exchangeErr != nil {
+		return d.exchangeErr
 	}
 	if d.exchangeMaybe {
 		if err := d.Disk.Exchange(a, b); err != nil {

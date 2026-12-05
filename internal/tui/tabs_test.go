@@ -376,3 +376,35 @@ func TestTabsWithoutNumbersAndOtherKeys(t *testing.T) {
 		t.Errorf("f1 showed tab %d", m.panes[0].at+1)
 	}
 }
+
+// A new tab, as the first, hides the files this run is writing.
+func TestANewTabHidesThisRunsFiles(t *testing.T) {
+	m, f := loaded(t, func(s *Settings) { s.Run = "abcd" })
+	press(m, "t")
+	result(m, f, leftView, append(fixture(), file(".bb-tmp-abcd-1", 1), file(".bb-tmp-other-1", 1))...)
+	p := m.panes[0].tab()
+	if p.index(".bb-tmp-abcd-1") >= 0 || p.index(".bb-tmp-other-1") < 0 {
+		t.Errorf("rows: %v", p.list)
+	}
+}
+
+// The first line with more tabs than fit, numbers on and off.
+func TestTabBarGolden(t *testing.T) {
+	for _, numbers := range []bool{true, false} {
+		m, f := start(t, keymap.Default(), 80, 12, func(s *Settings) { s.TabNumbers = numbers })
+		result(m, f, leftView, fixture()...)
+		result(m, f, rightView, fixture()...)
+		for _, d := range []string{"docs", "src", "docs", "src", "docs", "src"} {
+			press(m, "t")
+			result(m, f, leftView, fixture()...)
+			m.panes[0].tab().path = "/home/me/src/bb/" + d
+		}
+		press(m, "3")
+		result(m, f, leftView, fixture()...)
+		name := "tabs-overflow"
+		if !numbers {
+			name += "-plain"
+		}
+		golden(t, name, m)
+	}
+}

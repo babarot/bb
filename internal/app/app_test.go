@@ -199,3 +199,65 @@ func TestEditorAndOpener(t *testing.T) {
 		t.Error("opener")
 	}
 }
+
+// Every setting of the config file that the screen takes reaches it.
+func TestScreenSettings(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "dict"), []byte("かな\t仮名\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Parse("config.toml", []byte(`
+[theme]
+dark = "latte"
+light = "default"
+[trash]
+command = ["gomi", "{paths}"]
+[preview]
+position = "split"
+[tabs]
+show_numbers = false
+new_dir = "home"
+[search]
+migemo_dict = "~/dict"
+[[actions]]
+key = "z"
+name = "zip"
+run = ["zip", "{paths}"]
+confirm = true
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{"EDITOR": "nvim -u NONE", "TERM_PROGRAM": "WezTerm"}
+	s := screenSettings(cfg, "/start", home, func(k string) string { return env[k] })
+	switch {
+	case s.ThemeDark != "latte" || s.ThemeLight != "default":
+		t.Errorf("theme %q %q", s.ThemeDark, s.ThemeLight)
+	case strings.Join(s.Trash, " ") != "gomi {paths}":
+		t.Errorf("trash %v", s.Trash)
+	case !s.PreviewSplit:
+		t.Error("the preview is not split")
+	case s.TabNumbers || s.NewTabDir != "home":
+		t.Errorf("tabs: numbers %v, new %q", s.TabNumbers, s.NewTabDir)
+	case len(s.Actions) != 1 || s.Actions[0].Key != "z" || !s.Actions[0].Confirm:
+		t.Errorf("actions %+v", s.Actions)
+	case strings.Join(s.Editor, " ") != "nvim -u NONE":
+		t.Errorf("editor %v", s.Editor)
+	case !s.NoPlaceholders:
+		t.Error("WezTerm draws placeholders")
+	case s.Dir != "/start" || s.Home != home:
+		t.Errorf("dir %q, home %q", s.Dir, s.Home)
+	case s.Migemo == nil:
+		t.Fatal("no migemo dictionary")
+	}
+	if _, err := s.Migemo(); err != nil {
+		t.Errorf("the dictionary at ~/dict: %v", err)
+	}
+
+	// The defaults: no dictionary, numbers on, a new tab where the shown
+	// one is.
+	s = screenSettings(config.Default(), "/start", home, func(string) string { return "" })
+	if s.Migemo != nil || !s.TabNumbers || s.NewTabDir != "current" || s.PreviewSplit || s.NoPlaceholders {
+		t.Errorf("defaults: %+v", s)
+	}
+}

@@ -1,0 +1,105 @@
+-- screen --
+ bb  <2  3 src   4 docs   5 src  2> [+]  1 bb  [+]                              
+╭ ~/src/bb/src ────────────────── apfs ╮╭ ~/src/bb ────────────────────── apfs ╮
+│   NAME                         SIZE  ││   NAME                         SIZE  │
+│   ..                                ↑││   ..                                ↑│
+│▎  docs/                           - █││▏  docs/                           - █│
+│   src/                            - █││   src/                            - █│
+│   bin                            0B █││   bin                            0B █│
+│   build.sh                     812B █││   build.sh                     812B █│
+│   photo.heic                   2.3M │││   photo.heic                   2.3M ││
+│   README.md                    4.0K ↓││   README.md                    4.0K ↓│
+╰───────────────────────────────── 1/9 ╯╰───────────────────────────────── 1/9 ╯
+                                                   apfs · trash: unset · ? keys 
+-- styles --
+L1 0-4 fg=#96bfff bg=#3b3b52 bold
+L1 4-8 fg=#8888a4 bg=#1e1e2e
+L1 8-15 fg=#e0e4f0 bg=#525270 bold
+L1 15-33 fg=#b0b8d1 bg=#1e1e2e
+L1 33-40 fg=#8888a4 bg=#1e1e2e
+L1 40-46 fg=#e0e4f0 bg=#3b3b52
+L1 46-80 fg=#8888a4 bg=#1e1e2e
+L2 0-2 fg=#96bfff bg=#1e1e2e
+L2 2-15 fg=#d0d6e8 bg=#1e1e2e bold
+L2 15-34 fg=#96bfff bg=#1e1e2e
+L2 34-39 fg=#8888a4 bg=#1e1e2e
+L2 39-40 fg=#96bfff bg=#1e1e2e
+L2 40-42 fg=#525270 bg=#1e1e2e
+L2 42-51 fg=#8888a4 bg=#1e1e2e
+L2 51-74 fg=#525270 bg=#1e1e2e
+L2 74-79 fg=#8888a4 bg=#1e1e2e
+L2 79-80 fg=#525270 bg=#1e1e2e
+L3 0-4 fg=#96bfff bg=#1e1e2e
+L3 4-39 fg=#d0d6e8 bg=#1e1e2e bold
+L3 39-40 fg=#96bfff bg=#1e1e2e
+L3 40-44 fg=#525270 bg=#1e1e2e
+L3 44-79 fg=#d0d6e8 bg=#1e1e2e bold
+L3 79-80 fg=#525270 bg=#1e1e2e
+L4 0-38 fg=#96bfff bg=#1e1e2e
+L4 38-39 fg=#706f87 bg=#1e1e2e
+L4 39-40 fg=#96bfff bg=#1e1e2e
+L4 40-44 fg=#525270 bg=#1e1e2e
+L4 44-78 fg=#96bfff bg=#1e1e2e
+L4 78-79 fg=#706f87 bg=#1e1e2e
+L4 79-80 fg=#525270 bg=#1e1e2e
+L5 0-1 fg=#96bfff bg=#1e1e2e
+L5 1-4 fg=#96bfff bg=#3b3b52
+L5 4-36 fg=#96bfff bg=#3b3b52 bold
+L5 36-38 fg=#8888a4 bg=#3b3b52
+L5 38-39 fg=#8888a4 bg=#1e1e2e
+L5 39-40 fg=#96bfff bg=#1e1e2e
+L5 40-41 fg=#525270 bg=#1e1e2e
+L5 41-44 fg=#706f87 bg=#1e1e2e
+L5 44-76 fg=#96bfff bg=#1e1e2e
+L5 76-79 fg=#8888a4 bg=#1e1e2e
+L5 79-80 fg=#525270 bg=#1e1e2e
+L6 0-36 fg=#96bfff bg=#1e1e2e
+L6 36-39 fg=#8888a4 bg=#1e1e2e
+L6 39-40 fg=#96bfff bg=#1e1e2e
+L6 40-44 fg=#525270 bg=#1e1e2e
+L6 44-76 fg=#96bfff bg=#1e1e2e
+L6 76-79 fg=#8888a4 bg=#1e1e2e
+L6 79-80 fg=#525270 bg=#1e1e2e
+L7 0-4 fg=#96bfff bg=#1e1e2e
+L7 4-35 fg=#d4b0ff bg=#1e1e2e
+L7 35-39 fg=#8888a4 bg=#1e1e2e
+L7 39-40 fg=#96bfff bg=#1e1e2e
+L7 40-44 fg=#525270 bg=#1e1e2e
+L7 44-75 fg=#d4b0ff bg=#1e1e2e
+L7 75-79 fg=#8888a4 bg=#1e1e2e
+L7 79-80 fg=#525270 bg=#1e1e2e
+L8 0-4 fg=#96bfff bg=#1e1e2e
+L8 4-33 fg=#b5f0b0 bg=#1e1e2e
+L8 33-39 fg=#8888a4 bg=#1e1e2e
+L8 39-40 fg=#96bfff bg=#1e1e2e
+L8 40-44 fg=#525270 bg=#1e1e2e
+L8 44-73 fg=#b5f0b0 bg=#1e1e2e
+L8 73-79 fg=#8888a4 bg=#1e1e2e
+L8 79-80 fg=#525270 bg=#1e1e2e
+L9 0-4 fg=#96bfff bg=#1e1e2e
+L9 4-33 fg=#94e2d5 bg=#1e1e2e
+L9 33-38 fg=#8888a4 bg=#1e1e2e
+L9 38-39 fg=#3b3b52 bg=#1e1e2e
+L9 39-40 fg=#96bfff bg=#1e1e2e
+L9 40-44 fg=#525270 bg=#1e1e2e
+L9 44-73 fg=#94e2d5 bg=#1e1e2e
+L9 73-78 fg=#8888a4 bg=#1e1e2e
+L9 78-79 fg=#3b3b52 bg=#1e1e2e
+L9 79-80 fg=#525270 bg=#1e1e2e
+L10 0-4 fg=#96bfff bg=#1e1e2e
+L10 4-33 fg=#e0e4f0 bg=#1e1e2e
+L10 33-38 fg=#8888a4 bg=#1e1e2e
+L10 38-39 fg=#b0b8d1 bg=#1e1e2e
+L10 39-40 fg=#96bfff bg=#1e1e2e
+L10 40-44 fg=#525270 bg=#1e1e2e
+L10 44-73 fg=#e0e4f0 bg=#1e1e2e
+L10 73-78 fg=#8888a4 bg=#1e1e2e
+L10 78-79 fg=#b0b8d1 bg=#1e1e2e
+L10 79-80 fg=#525270 bg=#1e1e2e
+L11 0-35 fg=#96bfff bg=#1e1e2e
+L11 35-39 fg=#8888a4 bg=#1e1e2e
+L11 39-40 fg=#96bfff bg=#1e1e2e
+L11 40-75 fg=#525270 bg=#1e1e2e
+L11 75-79 fg=#8888a4 bg=#1e1e2e
+L11 79-80 fg=#525270 bg=#1e1e2e
+L12 0-80 fg=#8888a4 bg=#1e1e2e

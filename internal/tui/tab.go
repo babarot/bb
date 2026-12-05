@@ -397,8 +397,6 @@ func (p *tab) index(n string) int {
 	return slices.IndexFunc(p.list, func(r row) bool { return r.Name == n })
 }
 
-// rowsOf are entries as rows, in the order a tab shows them: directories
-// first, then by the shown name without regard to case.
 // shown are the entries a tab shows: all but the files this run is
 // writing under a temporary name. A file this run kept under the name of
 // one replaced is shown, as the job told of it.
@@ -410,6 +408,8 @@ func (p *tab) shown(es []model.Entry) []model.Entry {
 	return slices.DeleteFunc(slices.Clone(es), func(e model.Entry) bool { return strings.HasPrefix(e.Name, mine) })
 }
 
+// rowsOf are entries as rows, in the order a tab shows them: directories
+// first, then by the shown name without regard to case.
 func rowsOf(es []model.Entry) []row {
 	rs := make([]row, len(es))
 	for i, e := range es {

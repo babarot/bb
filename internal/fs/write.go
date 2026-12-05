@@ -132,6 +132,9 @@ func commitOverPlaceholder(from, to string, dir bool) error {
 		return classify("lstat", to, "", err)
 	}
 	made = identityOf(fi)
+	if placeholderAt != nil {
+		placeholderAt(placeholderMade, to)
+	}
 	// unmake removes the placeholder only while it is still the empty one
 	// made here.
 	unmake := func() {
@@ -146,6 +149,9 @@ func commitOverPlaceholder(from, to string, dir bool) error {
 	fi, err = os.Lstat(to)
 	if err != nil || !identityOf(fi).Unchanged(made) || !empty(to, dir) {
 		return &os.LinkError{Op: "rename", Old: from, New: to, Err: iofs.ErrExist}
+	}
+	if placeholderAt != nil {
+		placeholderAt(placeholderChecked, to)
 	}
 	// rename(2), not os.Rename, which refuses any directory at to before
 	// the system is asked, empty or not.
@@ -324,6 +330,18 @@ func writeNew(ctx context.Context, in io.Reader, src, tmp string, progress func(
 	ok = true
 	return nil
 }
+
+// placeholderAt, when set by a test, runs at each step of committing over
+// a placeholder where another program could act on the name: once it is
+// made, and once it is checked, right before the rename.
+var placeholderAt func(step placeholderStep, to string)
+
+type placeholderStep int
+
+const (
+	placeholderMade placeholderStep = iota
+	placeholderChecked
+)
 
 // noExclusive makes Commit take the way of a volume without an exclusive
 // rename, for the tests.
