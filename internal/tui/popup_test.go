@@ -568,3 +568,25 @@ func TestWheelMovesTheCursorWhereItCannotScroll(t *testing.T) {
 		t.Errorf("wheeled to the end: on %q", got)
 	}
 }
+
+// A popup's list that cannot scroll moves its choice with the wheel, and
+// running nothing; a body to read is only scrolled.
+func TestWheelMovesAPopupsChoice(t *testing.T) {
+	m, _ := loaded(t)
+	press(m, "ctrl+p", "p", "a")
+	sp := m.pop.spec(m)
+	if n := len(sp.list.items); n < 2 || n > m.popupRows(sp) {
+		t.Fatalf("%d items for the test", n)
+	}
+	m.render()
+	y := m.box.y + m.box.listAt
+	m.mouse(tea.MouseWheelMsg{X: m.box.x + 4, Y: y, Button: tea.MouseWheelDown})
+	if sp := m.pop.spec(m); *sp.list.sel != 1 {
+		t.Errorf("the wheel down: choice %d", *sp.list.sel)
+	}
+	m.mouse(tea.MouseWheelMsg{X: m.box.x + 4, Y: y, Button: tea.MouseWheelUp})
+	m.mouse(tea.MouseWheelMsg{X: m.box.x + 4, Y: y, Button: tea.MouseWheelUp})
+	if sp := m.pop.spec(m); m.pop == nil || *sp.list.sel != 0 {
+		t.Errorf("the wheel up past the first: choice %d", *sp.list.sel)
+	}
+}

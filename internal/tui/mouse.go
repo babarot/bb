@@ -194,8 +194,18 @@ func (m *Model) wheel(x, y, d int) {
 	id, _, _ := m.hit(x, y)
 	if m.pop != nil {
 		if id == layerPopup {
-			if s := m.popupScroller(m.pop.spec(m)); s.set != nil {
+			sp := m.pop.spec(m)
+			if s := m.popupScroller(sp); s.set != nil {
 				s.set(s.first + d)
+				// A list that cannot scroll moves its choice a row, as a
+				// pane does; a body to read has no choice to move.
+				if l := sp.list; l != nil && s.first == *l.top && len(l.items) > 0 {
+					step := 1
+					if d < 0 {
+						step = -1
+					}
+					*l.sel = max(0, min(*l.sel+step, len(l.items)-1))
+				}
 			}
 		}
 		return
