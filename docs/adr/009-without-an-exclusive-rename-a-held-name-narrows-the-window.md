@@ -12,9 +12,9 @@ On a macOS SMB share it was measured that the exclusive rename works, that renam
 
 ## Decision
 
-- On a volume without an exclusive rename, [Commit](../../internal/fs/write.go) first takes the name with an empty file (`O_CREAT|O_EXCL`) or an empty directory (`mkdir`), both of which fail when something is there. It checks that the name still holds that empty one, unchanged, and renames over it.
+- On a volume without an exclusive rename, [Commit](../../internal/fs/write.go) first takes the name with an empty file (`O_CREAT|O_EXCL`) or an empty directory (`mkdir`), both of which fail when something is there. It notes what it made, checks that the name still holds that empty one, unchanged, and renames over it.
 - A file bb wrote under its temporary name may instead be linked to its name and unlinked from the temporary one, which also fails when the name is taken. That is not done for a user's file ([ADR-005](005-a-write-never-replaces-what-was-not-chosen.md)).
-- The window is accepted: between the check and the rename, a file another program puts at that name, or writes into the empty one, is lost. It is limited to that moment and to that name.
+- The window is accepted: from taking the name until the rename, a file another program puts at that name in place of the empty one (an empty file or directory that passes the check), or one put there between the check and the rename, is lost. It is limited to that moment and to that name.
 - When the rename fails, the empty one is removed only while it is still the one made, and still empty.
 
 [write_test.go](../../internal/fs/write_test.go) holds the way over an empty file and by link, and [network_test.go](../../internal/fs/network_test.go) checks a real share when `BB_NETWORK_DIR` names a directory on one.

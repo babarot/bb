@@ -59,8 +59,8 @@ func identityOf(fi iofs.FileInfo) model.Identity {
 // takes the name first with an empty file or directory, made only if
 // nothing is there, checks that it is still the empty one it made, and
 // renames over it: the one window where another program could lose a
-// file is between that check and the rename, and only a file it put at
-// that name in that moment. Each step moves from in one step, so a file
+// file runs from taking the name to the rename, and covers only a file
+// it put at that name in that moment. Each step moves from in one step, so a file
 // another program puts at from meanwhile is never taken for it.
 func (Disk) Commit(from, to string) error {
 	err := exclusive(from, to)

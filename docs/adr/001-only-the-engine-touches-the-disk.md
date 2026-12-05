@@ -13,7 +13,7 @@ Several parts want the same facts at once: both panes, the preview, the jobs tha
 ## Decision
 
 - The screen never reads or changes the file system itself. It asks [internal/engine](../../internal/engine), which reads through [internal/fs](../../internal/fs) away from the screen's goroutine and sends what it read as messages. A listing, once sent, is the screen's and is never changed by the engine.
-- Every file operation (copy, move, trash, delete, rename, make a directory, extract) runs as a job of the engine. A job tells its state and progress as events, and a conflict stops it as a question that waits for an answer.
+- Every file operation that can take long (copy, move, trash, delete, make a directory, extract) runs as a job of the engine. A job tells its state and progress as events, and a conflict stops it as a question that waits for an answer. A rename is one step, and the engine makes it directly, off the screen's goroutine, holding the directory's reads until it is done; it is not a job, so it is neither stopped nor retried.
 - What an operation may do is decided by [internal/policy](../../internal/policy) from facts alone: what the source and the destination are, whether they are the same file, whether one is inside the other, whether they are on one volume. Policy touches no file, so every case is tested without a disk.
 - The differences between system calls stay in internal/fs. The engine and policy see bb's own error values ("something is there", "another volume", "the outcome is not known") and do not import `syscall`.
 - Running a program is the job of [internal/command](../../internal/command) alone. The engine is given the trash as a function and does not run programs.

@@ -13,7 +13,8 @@ A copy also takes long and passes through many states, so a job resumed after bb
 ## Decision
 
 - A step ends in success, failure, or an unknown outcome. The outcome is unknown when the step returns an error that does not tell whether it took effect (the list is in [write.go](../../internal/fs/write.go)) and any volume the job touches is a network one ([ADR-004](004-the-volume-of-a-path-comes-from-the-mount-table.md)): the destination, the parent of a new directory, the source of a move or a delete. On a local disk, the same error is a failure.
-- After an unknown outcome the job stops as unsure. It cleans nothing up, undoes no swap, and is not tried again; it says what is where.
+- After an unknown outcome of a step that gives a file a name (a commit, a rename, a swap, a setting aside), the job stops as unsure. It cleans nothing up, undoes no swap, and is not tried again; it says what is where.
+- Removing a file already verified (an overwritten destination that matched what the user saw) that fails, or whose outcome is not known, is told with the name the file may still be under, and the job goes on: only that file is affected, and it was meant to go.
 - A job the user stops ends at the next step boundary and removes its temporary file; a commit already started is waited for. A file written to its temporary name and not yet committed is removed. A stopped job is not tried again.
 - Retrying a failed job runs only its failed steps, and decides each again from the files as they are now.
 - Jobs are not resumed at the next start. Temporary and set-aside names (`.bb-tmp-`, `.bb-old-`) left by another run are marked in the listing as left by bb, and the user decides what to do with them. Those of the running bb are hidden.
