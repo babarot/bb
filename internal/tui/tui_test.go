@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"flag"
 	"go/ast"
 	"go/parser"
@@ -48,11 +49,21 @@ type fakeEngine struct {
 	stopped []uint64
 	answers map[uint64]engine.Answer
 	retried []uint64
+	// files are the contents Peek reads, by path.
+	files map[string][]byte
 }
 
 func (f *fakeEngine) Start(spec engine.JobSpec) uint64 {
 	f.started = append(f.started, spec)
 	return uint64(len(f.started))
+}
+
+func (f *fakeEngine) Peek(_ context.Context, path string, n int) ([]byte, error) {
+	b, ok := f.files[path]
+	if !ok {
+		return nil, os.ErrNotExist
+	}
+	return b[:min(n, len(b))], nil
 }
 
 func (f *fakeEngine) Stop(id uint64) { f.stopped = append(f.stopped, id) }
@@ -205,6 +216,10 @@ func run(m *Model, cmd tea.Cmd) {
 		for _, c := range msg {
 			run(m, c)
 		}
+	case peekedMsg, encodedMsg:
+		// What the preview starts next is run too: nothing else.
+		_, next := m.Update(msg)
+		run(m, next)
 	default:
 		m.Update(msg)
 	}
@@ -351,15 +366,16 @@ func TestEnterAndLeave(t *testing.T) {
 	}
 }
 
-// A file is not entered; a symbolic link is tried, and a directory that
-// cannot be read is left for the one the pane came from, saying why.
+// A file is not entered but opened in the viewer; a symbolic link is
+// tried, and a directory that cannot be read is left for the one the pane
+// came from, saying why.
 func TestEnterFails(t *testing.T) {
 	m, f := loaded(t)
 	press(m, "G", "enter")
-	if len(f.opened[leftView]) != 1 {
+	if len(f.opened[leftView]) != 1 || m.view == nil {
 		t.Fatalf("a file was entered: %v", f.opened[leftView])
 	}
-	press(m, "g", "j", "j", "enter")
+	press(m, "esc", "g", "j", "j", "enter")
 	if f.last(leftView) != "/home/me/src/bb/bin" {
 		t.Fatalf("the link was not tried: %q", f.last(leftView))
 	}
@@ -469,7 +485,7 @@ func TestMarks(t *testing.T) {
 	if got := len(m.panes[0].marks); got != 1 {
 		t.Errorf("%d marks after one went", got)
 	}
-	press(m, "enter", "backspace")
+	press(m, "backspace")
 	if len(m.panes[0].marks) != 0 {
 		t.Error("marks kept in another directory")
 	}

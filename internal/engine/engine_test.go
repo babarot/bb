@@ -842,6 +842,9 @@ func (f *fakeFS) RealPath(p string) (string, error) { return p, nil }
 func (f *fakeFS) CopyMeta(string, string) (model.CopyResult, error) {
 	return model.CopyResult{}, errors.ErrUnsupported
 }
+func (f *fakeFS) ReadHead(context.Context, string, int) ([]byte, error) {
+	return nil, errors.ErrUnsupported
+}
 func (f *fakeFS) CommitTemp(from, to string) error { return f.Commit(from, to) }
 func (f *fakeFS) RemoveTree(context.Context, string, func(string, int64)) error {
 	return errors.ErrUnsupported

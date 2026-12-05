@@ -61,10 +61,29 @@ func (m *Model) frame() (string, *tea.Cursor) {
 		bodyH = 0
 	}
 	lw := m.width / 2
+	px, py, pw, ph := m.previewBox()
+	paneH := m.paneHeight()
 	if bodyH > 0 {
-		layers = append(layers,
-			layer(layerPanes[0], m.drawPane(m.panes[0], m.active == 0, lw, bodyH), 0, 1),
-			layer(layerPanes[1], m.drawPane(m.panes[1], m.active == 1, m.width-lw, bodyH), lw, 1))
+		for i, p := range m.panes {
+			x, w := 0, lw
+			if i == 1 {
+				x, w = lw, m.width-lw
+			}
+			if pw > 0 && !m.set.PreviewSplit && x == px {
+				continue // the preview is in its place
+			}
+			layers = append(layers, layer(layerPanes[i], m.drawPane(p, m.active == i, w, paneH), x, 1))
+		}
+		if pw > 0 {
+			layers = append(layers, m.rawLayer(layerPreview, m.drawPreview(pw, ph), px, py, dim))
+		}
+		if m.view != nil {
+			layers = append(layers, m.rawLayer(layerViewer, m.drawViewer(), 0, 1, dim).Z(1))
+		}
+		if jl := m.drawJobList(); len(jl) > 0 && m.view == nil {
+			w := ansi.StringWidth(jl[0])
+			layers = append(layers, layer(layerJobs, jl, m.width-w-1, 1+bodyH-len(jl)-1).Z(1))
+		}
 	}
 	if logH := m.logHeight(); logH > 0 {
 		layers = append(layers, layer(layerLog, m.drawLog(m.width), 0, 1+bodyH))
@@ -75,7 +94,7 @@ func (m *Model) frame() (string, *tea.Cursor) {
 	var cur *tea.Cursor
 	if m.pop != nil {
 		m.box = m.drawPopup()
-		layers = append(layers, lipgloss.NewLayer(strings.Join(m.box.lines, "\n")).ID(layerPopup).X(m.box.x).Y(m.box.y).Z(1))
+		layers = append(layers, lipgloss.NewLayer(strings.Join(m.box.lines, "\n")).ID(layerPopup).X(m.box.x).Y(m.box.y).Z(2))
 		cur = m.box.cursor
 	}
 	m.comp = lipgloss.NewCompositor(layers...)
@@ -86,16 +105,39 @@ func (m *Model) frame() (string, *tea.Cursor) {
 
 // The layers of the screen, by ID.
 const (
-	layerHeader = "header"
-	layerLog    = "log"
-	layerStatus = "status"
-	layerPopup  = "popup"
+	layerHeader  = "header"
+	layerLog     = "log"
+	layerPreview = "preview"
+	layerViewer  = "viewer"
+	layerJobs    = "jobs"
+	layerStatus  = "status"
+	layerPopup   = "popup"
 )
 
 var layerPanes = [2]string{"left", "right"}
 
 // dimmed is lines in one faint color, as the screen is drawn under a
 // popup: what is behind takes no keys, and says so by its color.
+// rawLayer is a layer of lines with escapes of their own, such as image
+// placeholders: dimmed behind a popup, where an image is taken away, its
+// cells are drawn blank before (see shownBody).
+func (m *Model) rawLayer(id string, lines []string, x, y int, dim bool) *lipgloss.Layer {
+	if dim {
+		lines = m.dimmed(lines)
+	}
+	return lipgloss.NewLayer(strings.Join(lines, "\n")).ID(id).X(x).Y(y)
+}
+
+// sgrColor is the SGR that sets a color, "#rrggbb", as the foreground
+// (38) or the background (48).
+func sgrColor(sgr int, hex string) string {
+	var r, g, b int
+	if _, err := fmt.Sscanf(hex, "#%02x%02x%02x", &r, &g, &b); err != nil {
+		return ""
+	}
+	return fmt.Sprintf("\x1b[%d;2;%d;%d;%dm", sgr, r, g, b)
+}
+
 func (m *Model) dimmed(lines []string) []string {
 	out := make([]string, len(lines))
 	for i, l := range lines {
@@ -544,8 +586,14 @@ func (m *Model) status() string {
 	return l.fill(m.st.base, m.width)
 }
 
-// activities is the work in progress the status line shows: the jobs.
-func (m *Model) activities() []string { return m.jobActivities() }
+// activities is the work in progress the status line shows: the jobs,
+// when the job list is not drawn.
+func (m *Model) activities() []string {
+	if m.view == nil && m.width >= jobListWidth+4 {
+		return nil // the job list shows them
+	}
+	return m.jobActivities()
+}
 
 // line is a line being drawn: styled runs, and how many cells they take.
 type line struct {
@@ -661,6 +709,9 @@ type styles struct {
 	logTitle, logMsg               lipgloss.Style
 	// The screen under a popup, and the popup's parts.
 	dimAll, pop, popTitle, popPrompt, popText, popNote, popSel, popSelNote lipgloss.Style
+	// fgSGR and bgSGR set the text color and the background, for text
+	// with escapes of its own.
+	fgSGR, bgSGR string
 }
 
 func newStyles(p theme.Palette) styles {
@@ -668,6 +719,8 @@ func newStyles(p theme.Palette) styles {
 	base := lipgloss.NewStyle().Background(c(p.Base)).Foreground(c(p.Text))
 	fg := func(col string) lipgloss.Style { return base.Foreground(c(col)) }
 	return styles{
+		fgSGR:       sgrColor(38, p.Text),
+		bgSGR:       sgrColor(48, p.Base),
 		base:        base,
 		text:        fg(p.Text),
 		dim:         fg(p.Dim),

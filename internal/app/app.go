@@ -123,6 +123,10 @@ func start(dir, cfgPath string, debug bool, stderr io.Writer) int {
 	err = tui.Run(context.Background(), eng, km, log, tui.Settings{
 		ThemeDark: cfg.Theme.Dark, ThemeLight: cfg.Theme.Light,
 		Dir: dir, Home: home, Trash: cfg.Trash.Command, Records: recs, Run: run,
+		PreviewSplit: cfg.Preview.Position == "split",
+		// WezTerm answers the kitty graphics query but does not draw the
+		// placeholders; a multiplexer may set TERM_PROGRAM to itself.
+		NoPlaceholders: os.Getenv("TERM_PROGRAM") == "WezTerm" || os.Getenv("WEZTERM_PANE") != "",
 	})
 	if err != nil {
 		log.Error("the screen stopped", logging.KeyErr, err.Error())

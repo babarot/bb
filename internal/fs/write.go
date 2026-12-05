@@ -428,3 +428,37 @@ func classify(op, path, to string, err error) error {
 	}
 	return &os.PathError{Op: op, Path: path, Err: err}
 }
+
+// ReadHead reads at most n bytes from the start of the file at path,
+// following a link: what a preview shows. It refuses what is not a
+// regular file, whose reading could block, as a pipe's.
+func (Disk) ReadHead(ctx context.Context, path string, n int) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, classify("open", path, "", err)
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, classify("stat", path, "", err)
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, &os.PathError{Op: "read", Path: path, Err: errors.New("not a regular file")}
+	}
+	buf := make([]byte, min(int64(n), fi.Size()))
+	got := 0
+	for got < len(buf) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		m, err := f.Read(buf[got:min(got+1<<20, len(buf))])
+		got += m
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, classify("read", path, "", err)
+		}
+	}
+	return buf[:got], nil
+}

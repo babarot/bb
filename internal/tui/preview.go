@@ -1,0 +1,497 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"os"
+	"path/filepath"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/bb/internal/name"
+	"github.com/babarot/bb/internal/preview"
+)
+
+// The preview shows the file under the active pane's cursor: in place of
+// the other pane ("other"), or below both panes ("split"). It reads the
+// file's head through the engine in a command, so a slow volume does not
+// stop the screen, and drops a result that is not for the file under the
+// cursor any more.
+//
+// An image is drawn with the kitty graphics protocol when the terminal
+// answers the query sent at start, and with half blocks otherwise. The
+// image is sent once for its size, and taken away while a popup is open:
+// the placeholders carry the image's ID in their color, which the dimmed
+// screen behind a popup would change.
+
+// How much of a file the preview and the viewer read.
+const (
+	previewHead  = 64 << 10
+	previewImage = 32 << 20
+	viewerHead   = 8 << 20
+)
+
+// splitShare is the part of the body a "split" preview takes, in
+// percent.
+const splitShare = 45
+
+// shown is a file's head as a preview or the viewer shows it.
+type shown struct {
+	path string
+	kind preview.Kind
+	data []byte
+	err  error
+	img  image.Image
+	// size is the file's size, for the line under an image or a cut
+	// text.
+	size int64
+	// text caches the highlighted lines, for the theme they were made in.
+	text      []string
+	textLight bool
+	textReady bool
+}
+
+// lines are what s shows as text: highlighted text, or a hex dump.
+func (m *Model) shownLines(s *shown) []string {
+	if s.textReady && s.textLight == m.light {
+		return s.text
+	}
+	switch s.kind {
+	case preview.KindText:
+		s.text = preview.Text(filepath.Base(s.path), string(s.data), m.palette())
+	case preview.KindBinary:
+		s.text = preview.Hex(s.data[:min(len(s.data), 4<<10)])
+	default:
+		s.text = nil
+	}
+	s.textReady, s.textLight = true, m.light
+	return s.text
+}
+
+// previewState is the preview: whether it is on, and the file it shows.
+type previewState struct {
+	on bool
+	// gen numbers the reads, so that a read for a file the cursor left is
+	// dropped.
+	gen uint64
+	// want is the file the cursor is on, cur what is shown of it; cur is
+	// nil until it is read.
+	want string
+	cur  *shown
+	slot imageSlot
+}
+
+// peekedMsg is a file's head, read for a preview (gen) or the viewer.
+type peekedMsg struct {
+	gen    uint64
+	viewer bool
+	s      *shown
+}
+
+// peek reads path's head in a command: n bytes, more for an image.
+func (m *Model) peek(path string, size int64, n int, gen uint64, viewer bool) tea.Cmd {
+	eng := m.eng
+	return func() tea.Msg {
+		s := &shown{path: path, size: size}
+		s.data, s.err = eng.Peek(context.Background(), path, n)
+		if s.err == nil {
+			s.kind = preview.Detect(s.data)
+			if s.kind == preview.KindImage {
+				if int64(len(s.data)) < size && size <= previewImage {
+					s.data, s.err = eng.Peek(context.Background(), path, previewImage)
+				}
+				if s.err == nil {
+					// An image that cannot be decoded is shown as
+					// hex; one too large says so.
+					if s.img, s.err = preview.Decode(s.data); s.err != nil && !errors.Is(s.err, preview.ErrTooLarge) {
+						s.kind, s.err = preview.KindBinary, nil
+					}
+				}
+			}
+		}
+		return peekedMsg{gen: gen, viewer: viewer, s: s}
+	}
+}
+
+// previewTarget is the file under the active pane's cursor that the
+// preview shows, with its size; "" when there is none, as on a directory.
+func (m *Model) previewTarget() (string, int64, string) {
+	p := m.panes[m.active]
+	r, ok := p.current()
+	switch {
+	case !p.loaded || p.err != nil || !ok || r.gone:
+		return "", 0, ""
+	case r.Kind == model.KindDir:
+		return "", 0, r.disp + "/ is a directory"
+	case r.Kind == model.KindOther:
+		return "", 0, r.disp + " is a device, a socket or a pipe"
+	}
+	return filepath.Join(p.path, r.Name), r.Size, ""
+}
+
+// syncPreview reads the file under the cursor when it is not the one
+// shown, and sends or takes away the images: it runs after every message.
+func (m *Model) syncPreview() tea.Cmd {
+	var cmds []tea.Cmd
+	pv := &m.preview
+	if pv.on && m.view == nil {
+		if path, size, _ := m.previewTarget(); path != pv.want {
+			pv.want = path
+			pv.gen++
+			pv.cur = nil
+			if path != "" {
+				cmds = append(cmds, m.peek(path, size, previewHead, pv.gen, false))
+			}
+		}
+	}
+	// One image at most is on the screen: the viewer's, else the
+	// preview's.
+	var vs, ps *shown
+	if m.view != nil {
+		vs = m.view.cur
+	} else if pv.on {
+		ps = pv.cur
+	}
+	cmds = append(cmds, m.syncSlot(&m.preview.slot, ps, m.previewImageRoom()))
+	if m.view != nil {
+		cmds = append(cmds, m.syncSlot(&m.view.slot, vs, m.viewerImageRoom()))
+	}
+	return tea.Batch(cmds...)
+}
+
+// previewed takes a file's head that was read.
+func (m *Model) previewed(msg peekedMsg) {
+	if msg.viewer {
+		if m.view != nil && m.view.path == msg.s.path {
+			m.view.cur = msg.s
+		}
+		return
+	}
+	if msg.gen == m.preview.gen {
+		m.preview.cur = msg.s
+	}
+}
+
+// previewBox is where the preview is drawn: x, y, width and height; all
+// zero when it is not.
+func (m *Model) previewBox() (x, y, w, h int) {
+	bodyH := m.bodyHeight()
+	if !m.preview.on || bodyH <= 0 || m.height == 1 {
+		return 0, 0, 0, 0
+	}
+	if m.set.PreviewSplit {
+		ph := bodyH * splitShare / 100
+		if ph < 3 {
+			return 0, 0, 0, 0
+		}
+		return 0, 1 + bodyH - ph, m.width, ph
+	}
+	lw := m.width / 2
+	if m.active == 0 {
+		return lw, 1, m.width - lw, bodyH
+	}
+	return 0, 1, lw, bodyH
+}
+
+// paneHeight is the height of the panes, less a split preview.
+func (m *Model) paneHeight() int {
+	bodyH := m.bodyHeight()
+	if _, _, w, h := m.previewBox(); w > 0 && m.set.PreviewSplit {
+		return bodyH - h
+	}
+	return bodyH
+}
+
+// previewImageRoom is the cells an image in the preview may take.
+func (m *Model) previewImageRoom() image.Point {
+	_, _, w, h := m.previewBox()
+	// The frame, the scrollbar's column, and the line under the image.
+	return image.Pt(max(w-3, 0), max(h-3, 0))
+}
+
+// drawPreview draws the preview box.
+func (m *Model) drawPreview(w, h int) []string {
+	pv := &m.preview
+	title := "preview"
+	var body []string
+	path, _, why := m.previewTarget()
+	switch {
+	case why != "":
+		body = []string{m.st.label.Render(why)}
+	case path == "":
+	case pv.cur == nil:
+		body = []string{m.st.label.Render("reading…")}
+	default:
+		title = name.Display(filepath.Base(pv.cur.path))
+		body = m.shownBody(pv.cur, &pv.slot, w-3, h-2)
+	}
+	return m.framed(title, body, w, h, false, 0)
+}
+
+// shownBody is what s shows in w by h cells: an image with a line under
+// it, or text.
+func (m *Model) shownBody(s *shown, slot *imageSlot, w, h int) []string {
+	if errors.Is(s.err, preview.ErrTooLarge) {
+		return []string{m.st.label.Render(s.err.Error())}
+	}
+	if s.err != nil {
+		return []string{m.st.failure.Render(readError(s.err))}
+	}
+	switch s.kind {
+	case preview.KindEmpty:
+		return []string{m.st.label.Render("(empty)")}
+	case preview.KindImage:
+		b := s.img.Bounds()
+		info := m.st.label.Render(fmt.Sprintf("%d×%d pixels · %s", b.Dx(), b.Dy(), human(s.size)))
+		var lines []string
+		switch {
+		case m.kitty && m.pop != nil:
+			// Taken away while a popup is open; blank cells stay.
+			lines = make([]string, slot.rows)
+		case m.kitty && slot.sent:
+			lines = preview.Placeholders(slot.id, slot.cols, slot.rows)
+		case m.kitty:
+			lines = []string{m.st.label.Render("drawing…")}
+		default:
+			lines = preview.HalfBlocks(s.img, w, max(h-1, 1))
+		}
+		return append(lines, info)
+	}
+	lines := m.shownLines(s)
+	if s.kind == preview.KindBinary {
+		lines = append([]string{m.st.label.Render(fmt.Sprintf("binary · %s", human(s.size)))}, lines...)
+	}
+	return lines
+}
+
+// framed draws lines in a frame of w by h cells with title on its top edge,
+// from the line top; focused draws its frame in the accent color. The
+// last column inside is the scrollbar's.
+func (m *Model) framed(title string, lines []string, w, h int, focused bool, top int) []string {
+	out := make([]string, h)
+	for i := range out {
+		out[i] = m.st.base.Width(w).Render("")
+	}
+	if h < 2 || w < 4 {
+		return out
+	}
+	border := m.st.border
+	if focused {
+		border = m.st.focus
+	}
+	inner := w - 2
+	t := " " + ansi.Truncate(title, max(inner-3, 1), "…") + " "
+	var edge line
+	edge.add(border, "╭")
+	edge.add(m.st.pathOff, t)
+	edge.add(border, strings.Repeat("─", max(inner-ansi.StringWidth(t), 0)))
+	edge.add(border, "╮")
+	out[0] = edge.fill(m.st.base, w)
+	var bottom line
+	bottom.add(border, "╰"+strings.Repeat("─", inner)+"╯")
+	out[h-1] = bottom.fill(m.st.base, w)
+	room := h - 2
+	for i := 1; i < h-1; i++ {
+		var l line
+		l.add(border, "│")
+		text := ""
+		if n := top + i - 1; n < len(lines) {
+			text = lines[n]
+		}
+		l.addRaw(m.raw(text), inner-1, m.st.fgSGR+m.st.bgSGR)
+		l.addLine(m.scrollCell(i-1, room, top, len(lines)))
+		l.add(border, "│")
+		out[i] = l.fill(m.st.base, w)
+	}
+	return out
+}
+
+// raw is text drawn with escapes of its own (a highlighted line, half
+// blocks, placeholders) made to keep the theme's background: where it
+// gives the background back to the terminal, the theme's is set again.
+func (m *Model) raw(text string) string {
+	fg, bg := m.st.fgSGR, m.st.bgSGR
+	text = strings.NewReplacer(
+		"\x1b[39;49m", fg+bg,
+		"\x1b[39;23m", "\x1b[23m"+fg,
+		"\x1b[39m", fg,
+		"\x1b[49m", bg,
+	).Replace(text)
+	return fg + bg + text
+}
+
+// addRaw appends text, which has escapes of its own, cut or padded to w
+// cells; after it the colors are reset and set to base, an SGR.
+func (l *line) addRaw(text string, w int, base string) {
+	tw := ansi.StringWidth(text)
+	if tw > w {
+		text = ansi.Truncate(text, w, "")
+		tw = ansi.StringWidth(text)
+	}
+	l.s += text + "\x1b[m" + base
+	l.w += tw
+	if tw < w {
+		l.s += strings.Repeat(" ", w-tw)
+		l.w += w - tw
+	}
+}
+
+// imageSlot is an image sent to a terminal that draws images: its ID, the
+// cells it is drawn on, and whether it is on the terminal now.
+type imageSlot struct {
+	// of is the shown file the image is of; id, cols and rows are of the
+	// image encoded, seq the sequence that sends it.
+	of             *shown
+	id, cols, rows int
+	seq            string
+	sent, encoding bool
+}
+
+// encodedMsg is an image encoded for the terminal.
+type encodedMsg struct {
+	slot           *imageSlot
+	of             *shown
+	id, cols, rows int
+	seq            string
+	err            error
+}
+
+// syncSlot brings slot in step with s, shown in room cells: it encodes the
+// image anew when the image or its cells change, sends it when it can be
+// seen, and takes it away when not.
+func (m *Model) syncSlot(slot *imageSlot, s *shown, room image.Point) tea.Cmd {
+	if !m.kitty {
+		return nil
+	}
+	var cmds []tea.Cmd
+	wantImage := s != nil && s.kind == preview.KindImage && s.img != nil && room.X > 0 && room.Y > 0
+	if !wantImage {
+		if slot.sent {
+			cmds = append(cmds, m.gfx(preview.DeleteImages([]int{slot.id})))
+		}
+		*slot = imageSlot{}
+		return tea.Batch(cmds...)
+	}
+	b := s.img.Bounds()
+	cols, rows := preview.Cells(b.Dx(), b.Dy(), room.X, room.Y, m.cellPixels())
+	if slot.of != s || slot.cols != cols || slot.rows != rows {
+		if !slot.encoding || slot.of != s {
+			if slot.sent {
+				cmds = append(cmds, m.gfx(preview.DeleteImages([]int{slot.id})))
+			}
+			*slot = imageSlot{of: s, encoding: true, cols: cols, rows: rows}
+			img, cell, known := s.img, m.cellPixels(), m.cell != (image.Point{})
+			id := nextImageID()
+			cmds = append(cmds, func() tea.Msg {
+				seq, err := preview.Kitty(img, id, cols, rows, cell, known)
+				return encodedMsg{slot: slot, of: s, id: id, cols: cols, rows: rows, seq: seq, err: err}
+			})
+		}
+		return tea.Batch(cmds...)
+	}
+	visible := m.pop == nil
+	switch {
+	case visible && !slot.sent && slot.seq != "":
+		slot.sent = true
+		cmds = append(cmds, m.gfx(slot.seq))
+	case !visible && slot.sent:
+		slot.sent = false
+		cmds = append(cmds, m.gfx(preview.DeleteImages([]int{slot.id})))
+	}
+	return tea.Batch(cmds...)
+}
+
+// encoded takes an image encoded, if it is still the one wanted.
+func (m *Model) encoded(msg encodedMsg) {
+	s := msg.slot
+	if s.of != msg.of || s.cols != msg.cols || s.rows != msg.rows || !s.encoding {
+		return
+	}
+	s.encoding = false
+	if msg.err != nil {
+		m.log.Debug("cannot encode an image", "err", msg.err.Error())
+		return
+	}
+	s.id, s.seq = msg.id, msg.seq
+}
+
+// cellPixels is the pixels of a cell, as the terminal said, or a guess.
+func (m *Model) cellPixels() image.Point {
+	if m.cell != (image.Point{}) {
+		return m.cell
+	}
+	return image.Pt(10, 20)
+}
+
+// The query sent at start: how many pixels a cell is, and whether the
+// terminal draws images with the kitty graphics protocol. A terminal that
+// does answers the one pixel image's query with OK; one that does not
+// says nothing, as does a multiplexer that does not pass it through.
+const kittyQueryID = 31
+
+var terminalQuery = ansi.WindowOp(16) + ansi.KittyGraphics([]byte("AAAA"),
+	fmt.Sprintf("i=%d", kittyQueryID), "s=1", "v=1", "a=q", "t=d", "f=24")
+
+// terminalAnswer takes the terminal's answers to the query.
+func (m *Model) terminalAnswer(msg tea.Msg) bool {
+	switch msg := msg.(type) {
+	case uv.CellSizeEvent:
+		if msg.Width > 0 && msg.Height > 0 {
+			m.cell = image.Pt(msg.Width, msg.Height)
+		}
+	case uv.KittyGraphicsEvent:
+		if msg.Options.ID == kittyQueryID && strings.HasPrefix(string(msg.Payload), "OK") && !m.set.NoPlaceholders {
+			m.kitty = true
+			m.log.Debug("the terminal draws images")
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+// imageIDs numbers the images sent; they start from a number of the
+// process, imageSeed, so that two bb in one terminal do not share one.
+var (
+	imageIDs  uint32
+	imageSeed = uint32(os.Getpid()&0xff) << 16
+)
+
+// nextImageID is a new image ID, which fits the 24 bits of the color the
+// placeholders carry it in.
+func nextImageID() int {
+	for {
+		imageIDs++
+		if id := int((imageSeed + imageIDs) & 0xffffff); id != 0 && id != kittyQueryID {
+			return id
+		}
+	}
+}
+
+// bye quits, after taking away the images on the terminal: a terminal
+// keeps an image until told to free it.
+func (m *Model) bye() tea.Cmd {
+	var ids []int
+	for _, slot := range []*imageSlot{&m.preview.slot, m.viewSlot()} {
+		if slot != nil && slot.sent {
+			ids = append(ids, slot.id)
+		}
+	}
+	if len(ids) == 0 {
+		return tea.Quit
+	}
+	return tea.Sequence(m.gfx(preview.DeleteImages(ids)), tea.Quit)
+}
+
+func (m *Model) viewSlot() *imageSlot {
+	if m.view == nil {
+		return nil
+	}
+	return &m.view.slot
+}

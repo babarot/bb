@@ -161,8 +161,8 @@ func TestJobEnd(t *testing.T) {
 	m, f := loaded(t)
 	keys(m, "c")
 	jobEvent(m, engine.Job{ID: 1, Spec: f.started[0], State: engine.JobRunning, Bytes: 50, Total: 200})
-	if as := m.activities(); !slices.Equal(as, []string{"copy docs 25%"}) {
-		t.Errorf("progress: %q", as)
+	if !strings.Contains(screen(m), "│ copy docs 25%") || len(m.activities()) != 0 {
+		t.Errorf("progress not in the job list:\n%s", screen(m))
 	}
 	jobEvent(m, engine.Job{ID: 1, Spec: f.started[0], State: engine.JobDone,
 		Failed: []engine.Failure{{Source: "/home/me/src/bb/docs", Err: errors.New("no room")}}})

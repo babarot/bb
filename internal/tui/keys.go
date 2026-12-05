@@ -23,6 +23,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.pop != nil {
 		return m.popupKey(msg)
 	}
+	if m.view != nil {
+		return m.viewerKey(k)
+	}
 	for _, s := range []keymap.Scope{keymap.ScopeGlobal, keymap.ScopeNav, keymap.ScopePane} {
 		for _, a := range m.km.Actions(s) {
 			if m.km.Matches(a, k) {
@@ -61,7 +64,7 @@ func (m *Model) do(a keymap.Action) tea.Cmd {
 	case "switch_pane":
 		m.active = 1 - m.active
 	case "open":
-		m.enter(p)
+		return m.enter(p)
 	case "parent":
 		m.parent(p)
 	case "mark":
@@ -71,6 +74,11 @@ func (m *Model) do(a keymap.Action) tea.Cmd {
 				delete(p.marks, r.Name)
 			}
 			p.moveTo(p.cursor + 1)
+		}
+	case "preview":
+		m.preview.on = !m.preview.on
+		if !m.preview.on {
+			m.preview.want, m.preview.cur = "", nil
 		}
 	case "retry":
 		m.retry(p)
@@ -95,18 +103,21 @@ func (m *Model) do(a keymap.Action) tea.Cmd {
 // enter opens the directory under the cursor, or the one a symbolic link
 // under it points to: the engine says so when it is not one, and the pane
 // goes back.
-func (m *Model) enter(p *pane) {
+func (m *Model) enter(p *pane) tea.Cmd {
 	r, ok := p.current()
 	if !ok || r.gone {
-		return
+		return nil
 	}
 	switch r.Kind {
 	case model.KindDir, model.KindSymlink:
 		m.log.Debug("enter", logging.KeyDir, filepath.Join(p.path, r.Name))
 		p.open(m.eng, filepath.Join(p.path, r.Name), "", p.path)
+	case model.KindFile:
+		return m.openViewer(filepath.Join(p.path, r.Name), r.Size)
 	default:
-		m.line.Refuse(m.now(), "no viewer yet")
+		m.line.Refuse(m.now(), r.disp+" is a device, a socket or a pipe: it cannot be shown")
 	}
+	return nil
 }
 
 // parent opens the directory above p's, with the cursor on the one left.
@@ -120,7 +131,7 @@ func (m *Model) parent(p *pane) {
 
 // listRoom is how many rows a pane shows at the current size.
 func (m *Model) listRoom() int {
-	return max(m.bodyHeight()-3, 0)
+	return max(m.paneHeight()-3, 0)
 }
 
 // bodyHeight is how many rows the panes take, frames included.

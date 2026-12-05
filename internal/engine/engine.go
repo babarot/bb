@@ -73,6 +73,16 @@ type FS interface {
 	// holds content is on dst with the same value; false with the error
 	// when they cannot be read.
 	XattrsKept(src, dst string) (bool, error)
+	// ReadHead reads at most n bytes from the start of the regular file
+	// at path, following a link.
+	ReadHead(ctx context.Context, path string, n int) ([]byte, error)
+}
+
+// Peek reads at most n bytes from the start of the file at path, for a
+// preview or the viewer. It may take long on a slow volume: the screen
+// calls it from a command.
+func (e *Engine) Peek(ctx context.Context, path string, n int) ([]byte, error) {
+	return e.fs.ReadHead(ctx, path, n)
 }
 
 // View is a place on screen that shows a directory, numbered by the

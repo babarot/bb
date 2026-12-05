@@ -4,6 +4,8 @@ A two-pane file manager for the terminal: copy and move between two panes with o
 
 bb is at an early stage. It shows two panes you move in and between with the keys or the mouse. `c` copies and `m` moves the marked files (`space`), or the one under the cursor, to the other pane; `d` sends them to the trash with the command of the config file, and `D` deletes them for good once you say yes. `r` renames, `K` makes a directory, and `J` lists the jobs. `?` lists the keys, and `ctrl+p` runs any action by its name.
 
+`v` shows the file under the cursor in place of the other pane, or below both panes with `position = "split"` under `[preview]`: text highlighted, a binary file as hex, and an image drawn by the terminal where it speaks the kitty graphics protocol (kitty, Ghostty), in half blocks elsewhere. `enter` on a file opens it in the viewer, which the movement keys scroll and `esc` closes.
+
 A copy never replaces a file you did not choose to replace: a file is written under a temporary name and given its own only if nothing took it meanwhile, a file you chose to overwrite is replaced only if it is still the one you saw, and a move across volumes deletes a source only once all of it is copied, and only the files unchanged since.
 
 ## Build

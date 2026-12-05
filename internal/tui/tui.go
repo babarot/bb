@@ -7,6 +7,7 @@ package tui
 
 import (
 	"context"
+	"image"
 	"log/slog"
 	"path/filepath"
 	"time"
@@ -43,6 +44,9 @@ type Engine interface {
 	Stop(id uint64)
 	Answer(id uint64, a engine.Answer)
 	Retry(id uint64) uint64
+	// Peek reads at most n bytes from the start of a file, for the
+	// preview and the viewer; from a command, as Rename.
+	Peek(ctx context.Context, path string, n int) ([]byte, error)
 }
 
 // Settings are what the screen takes from the config file and the
@@ -62,6 +66,13 @@ type Settings struct {
 	// Run is the run's ID: the files this run writes for a moment are
 	// named with it, and not shown.
 	Run string
+	// PreviewSplit puts the preview below both panes ([preview] position
+	// "split"), instead of in place of the other pane.
+	PreviewSplit bool
+	// NoPlaceholders says the terminal answers the kitty graphics query
+	// but does not draw its placeholders, as WezTerm: images are drawn
+	// with half blocks there.
+	NoPlaceholders bool
 	// Records are the log's records the log area shows; none when nil.
 	Records *logging.Records
 	// Location is the time zone times are shown in; time.Local when nil.
@@ -114,6 +125,16 @@ type Model struct {
 	// leftSaid are the directories where files left by bb were told of.
 	leftSaid map[string]bool
 
+	// preview is the preview, view the viewer when it is open.
+	preview previewState
+	view    *viewState
+	// kitty is true once the terminal says it draws images, cell the
+	// pixels of a cell as it says; gfx sends to it what draws or takes
+	// away an image (tea.Raw; a test records it instead).
+	kitty bool
+	cell  image.Point
+	gfx   func(seq string) tea.Cmd
+
 	width, height int
 	// light is true once the terminal says its background is light.
 	light bool
@@ -132,6 +153,7 @@ func New(eng Engine, km keymap.Map, log *slog.Logger, set Settings) *Model {
 	m.panes = [2]*pane{newPane(leftView), newPane(rightView)}
 	m.popTop = -1
 	m.st = newStyles(m.palette())
+	m.gfx = func(seq string) tea.Cmd { return tea.Raw(seq) }
 	m.jobs, m.retried, m.hidden, m.leftSaid = map[uint64]engine.Job{}, map[uint64]bool{}, map[uint64]string{}, map[string]bool{}
 	for _, p := range m.panes {
 		p.run = set.Run
@@ -160,7 +182,7 @@ func (m *Model) Init() tea.Cmd {
 	for _, p := range m.panes {
 		p.open(m.eng, m.set.Dir, "", "")
 	}
-	cmds := []tea.Cmd{m.listen(), m.watchLog()}
+	cmds := []tea.Cmd{m.listen(), m.watchLog(), tea.Raw(terminalQuery)}
 	if m.set.ThemeDark != m.set.ThemeLight {
 		cmds = append(cmds, tea.RequestBackgroundColor)
 	}
@@ -189,7 +211,7 @@ func (m *Model) watchLog() tea.Cmd {
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.update(msg)
 	m.askNext()
-	return m, cmd
+	return m, tea.Batch(cmd, m.syncPreview())
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
@@ -222,6 +244,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case renamedMsg:
 		m.renamed(msg)
 		return m.tick()
+	case peekedMsg:
+		m.previewed(msg)
+	case encodedMsg:
+		m.encoded(msg)
+	default:
+		m.terminalAnswer(msg)
 	}
 	return nil
 }

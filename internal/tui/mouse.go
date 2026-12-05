@@ -119,7 +119,7 @@ func (m *Model) paneClick(i, x, y int) tea.Cmd {
 	m.last = lastClick{at: now, pane: i, row: row, occupied: !double}
 	p.moveTo(row)
 	if double {
-		m.enter(p)
+		return m.enter(p)
 	}
 	return nil
 }

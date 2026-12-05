@@ -376,3 +376,24 @@ func TestCommitWithoutExclusiveRename(t *testing.T) {
 		t.Errorf("onto b: %v", err)
 	}
 }
+
+func TestReadHead(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "f")
+	write(t, p, "0123456789")
+	if got, err := (Disk{}).ReadHead(context.Background(), p, 4); string(got) != "0123" || err != nil {
+		t.Errorf("head: %q, %v", got, err)
+	}
+	if got, err := (Disk{}).ReadHead(context.Background(), p, 100); string(got) != "0123456789" || err != nil {
+		t.Errorf("all: %q, %v", got, err)
+	}
+	if _, err := (Disk{}).ReadHead(context.Background(), dir, 4); err == nil {
+		t.Error("a directory was read")
+	}
+	fifo := filepath.Join(dir, "fifo")
+	if err := unix.Mkfifo(fifo, 0o600); err == nil {
+		if _, err := (Disk{}).ReadHead(context.Background(), fifo, 4); err == nil {
+			t.Error("a pipe was read")
+		}
+	}
+}

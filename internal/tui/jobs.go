@@ -160,7 +160,7 @@ func (m *Model) running() int {
 func (m *Model) quit() tea.Cmd {
 	n := m.running()
 	if n == 0 {
-		return tea.Quit
+		return m.bye()
 	}
 	if c, ok := m.pop.(*confirmPopup); ok && c.quit {
 		// Asked to quit again while asked: quit.
@@ -179,7 +179,7 @@ func (m *Model) quit() tea.Cmd {
 					m.eng.Stop(id)
 				}
 			}
-			return tea.Quit
+			return m.bye()
 		},
 	})
 	return nil
@@ -522,4 +522,38 @@ func (m *Model) sayLeft(p *pane) {
 	}
 	m.leftSaid[p.path] = true
 	m.line.Say(m.now(), "files left by a stopped bb are marked: delete them if not needed (on some volumes it may also leave an empty file or directory under a real name)")
+}
+
+// jobListWidth is the width of the job list.
+const jobListWidth = 44
+
+// drawJobList is the list of the jobs running, floating at the bottom
+// right of the panes: it takes no key, so its frame is not in the accent
+// color. None is drawn when no job runs.
+func (m *Model) drawJobList() []string {
+	as := m.jobActivities()
+	if len(as) == 0 {
+		return nil
+	}
+	width := jobListWidth
+	if m.width < width+4 {
+		return nil
+	}
+	inner := width - 4
+	var out []string
+	var top line
+	top.add(m.st.border, "╭ ")
+	top.add(m.st.pathOff, "jobs")
+	top.add(m.st.border, " "+strings.Repeat("─", inner-4)+"╮")
+	out = append(out, top.fill(m.st.base, width))
+	for _, a := range as {
+		var l line
+		l.add(m.st.border, "│ ")
+		l.add(m.st.text, fit(a, inner))
+		l.add(m.st.border, " │")
+		out = append(out, l.fill(m.st.base, width))
+	}
+	var bottom line
+	bottom.add(m.st.border, "╰"+strings.Repeat("─", width-2)+"╯")
+	return append(out, bottom.fill(m.st.base, width))
 }
