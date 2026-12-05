@@ -129,6 +129,11 @@ func TestMistakes(t *testing.T) {
 			want: `config.toml:2:15: search.migemo_dict must be a path, or "off"`,
 		},
 		{
+			name: "a table written as a value",
+			src:  "keys = \"a\"\n",
+			want: `config.toml:1:8: keys must be a table, got string`,
+		},
+		{
 			name: "a file that does not parse",
 			src:  "[preview\n",
 			want: "config.toml:1:",

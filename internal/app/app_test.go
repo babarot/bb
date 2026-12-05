@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/babarot/bb/internal/config"
+	"github.com/babarot/bb/internal/logging"
 )
 
 var update = flag.Bool("update", false, "rewrite docs/reference/configuration.md")
@@ -66,7 +67,7 @@ func TestSetupReportsKeyMistakes(t *testing.T) {
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := setup(path, false, "", new(slog.LevelVar))
+	_, _, err := setup(path, false, "", new(slog.LevelVar), logging.Discard())
 	if err == nil {
 		t.Fatal("no mistake reported")
 	}
@@ -88,7 +89,7 @@ func TestSetupKeysAndLevel(t *testing.T) {
 		t.Fatal(err)
 	}
 	level := new(slog.LevelVar)
-	_, km, err := setup(path, false, "", level)
+	_, km, err := setup(path, false, "", level, logging.Discard())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,13 +99,13 @@ func TestSetupKeysAndLevel(t *testing.T) {
 	if level.Level() != slog.LevelWarn {
 		t.Errorf("level = %v, want the file's warn", level.Level())
 	}
-	if _, _, err := setup(path, false, "debug", level); err != nil || level.Level() != slog.LevelDebug {
+	if _, _, err := setup(path, false, "debug", level, logging.Discard()); err != nil || level.Level() != slog.LevelDebug {
 		t.Errorf("%s=debug: %v, %v", LevelEnv, level.Level(), err)
 	}
-	if _, _, err := setup(path, true, "error", level); err != nil || level.Level() != slog.LevelDebug {
+	if _, _, err := setup(path, true, "error", level, logging.Discard()); err != nil || level.Level() != slog.LevelDebug {
 		t.Errorf("--debug over %s=error: %v, %v", LevelEnv, level.Level(), err)
 	}
-	if _, _, err := setup(path, false, "loud", level); err == nil || !strings.Contains(err.Error(), LevelEnv) {
+	if _, _, err := setup(path, false, "loud", level, logging.Discard()); err == nil || !strings.Contains(err.Error(), LevelEnv) {
 		t.Errorf("a bad %s: %v", LevelEnv, err)
 	}
 }
@@ -113,18 +114,33 @@ func TestSetupKeysAndLevel(t *testing.T) {
 // default path only.
 func TestSetupWritesTheFirstFile(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if _, _, err := setup(config.Path(), false, "", new(slog.LevelVar)); err != nil {
+	if _, _, err := setup(config.Path(), false, "", new(slog.LevelVar), logging.Discard()); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := os.ReadFile(config.Path()); err != nil || string(b) != config.Template {
 		t.Errorf("the first file = %q, %v", b, err)
 	}
+	// --config's path must hold a file, and none is written there.
 	other := filepath.Join(t.TempDir(), "elsewhere.toml")
-	if _, _, err := setup(other, false, "", new(slog.LevelVar)); err != nil {
-		t.Fatal(err)
+	if _, _, err := setup(other, false, "", new(slog.LevelVar), logging.Discard()); err == nil || !strings.Contains(err.Error(), "--config") {
+		t.Errorf("a --config path with no file: %v", err)
 	}
 	if _, err := os.Stat(other); !os.IsNotExist(err) {
 		t.Errorf("a file was written at --config's path")
+	}
+}
+
+// A config directory that cannot be written leaves bb at its defaults.
+func TestSetupStartsWhenTheFirstFileCannotBeWritten(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	cfg, _, err := setup(config.Path(), false, "", new(slog.LevelVar), logging.Discard())
+	if err != nil || cfg.Theme.Dark != config.Default().Theme.Dark {
+		t.Errorf("setup = %+v, %v", cfg, err)
 	}
 }
 

@@ -14,7 +14,7 @@ import (
 
 func newModel(t *testing.T, km keymap.Map) *Model {
 	t.Helper()
-	m := New(km, logging.Discard(), Settings{ThemeDark: "default", ThemeLight: "latte", Dir: "~/src"})
+	m := New(km, logging.Discard(), Settings{ThemeDark: "default", ThemeLight: "latte", Dir: "/home/me/src", Home: "/home/me"})
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 10})
 	return m
 }
@@ -69,6 +69,19 @@ func TestRender(t *testing.T) {
 	}
 	if New(km, logging.Discard(), Settings{}).render() != "" {
 		t.Error("drawn before the terminal's size is known")
+	}
+}
+
+func TestTilde(t *testing.T) {
+	for _, tt := range []struct{ path, home, want string }{
+		{"/home/me/src", "/home/me", "~/src"},
+		{"/home/me", "/home/me", "~"},
+		{"/home/meow", "/home/me", "/home/meow"},
+		{"/srv", "", "/srv"},
+	} {
+		if got := tilde(tt.path, tt.home); got != tt.want {
+			t.Errorf("tilde(%q, %q) = %q, want %q", tt.path, tt.home, got, tt.want)
+		}
 	}
 }
 

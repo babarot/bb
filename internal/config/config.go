@@ -224,7 +224,7 @@ func decodeProblems(err error) Problems {
 	return Problems{{Index: -1, Message: err.Error()}}
 }
 
-var wrongType = regexp.MustCompile(`^cannot decode TOML (\w+) into struct field \S+ of type (\S+)$`)
+var wrongType = regexp.MustCompile(`^cannot decode TOML (\w+) into struct field \S+ of type (.+)$`)
 
 // goTypeWords is a Go type as the file's values are called.
 func goTypeWords(t string) string {
@@ -238,6 +238,8 @@ func goTypeWords(t string) string {
 		return "a number"
 	case strings.HasPrefix(t, "[]"):
 		return "a list"
+	case strings.HasPrefix(t, "map["):
+		return "a table"
 	}
 	return t
 }

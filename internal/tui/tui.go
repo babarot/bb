@@ -20,8 +20,11 @@ type Settings struct {
 	// ThemeDark and ThemeLight are the themes for a dark and a light
 	// terminal background.
 	ThemeDark, ThemeLight string
-	// Dir is the directory the panes start in.
+	// Dir is the directory the panes start in, as an absolute path.
 	Dir string
+	// Home is the home directory, which the screen writes as ~; none
+	// when it is empty.
+	Home string
 }
 
 // Model is the screen's state.
@@ -108,7 +111,7 @@ func (m *Model) render() string {
 // header is the first line: bb's name, and the directory the panes start in.
 func (m *Model) header() string {
 	name := m.st.name.Render(" bb ")
-	rest := m.st.dim.Render(" // ") + m.st.text.Render(m.set.Dir)
+	rest := m.st.dim.Render(" // ") + m.st.text.Render(tilde(m.set.Dir, m.set.Home))
 	return fill(m.st.base, name+rest, m.width)
 }
 
@@ -126,6 +129,20 @@ func (m *Model) status() string {
 	right := strings.Join(parts, m.st.dim.Render(" · ")) + m.st.base.Render(" ")
 	pad := max(m.width-lipgloss.Width(right), 0)
 	return fill(m.st.base, m.st.base.Width(pad).Render("")+right, m.width)
+}
+
+// tilde is path with home written as ~, as the screen shows a path.
+func tilde(path, home string) string {
+	if home == "" || home == "/" {
+		return path
+	}
+	if path == home {
+		return "~"
+	}
+	if rest, ok := strings.CutPrefix(path, home+"/"); ok {
+		return "~/" + rest
+	}
+	return path
 }
 
 // fill pads or cuts s, a styled line, to width cells.

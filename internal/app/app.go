@@ -95,7 +95,7 @@ func start(dir, cfgPath string, debug bool, stderr io.Writer) int {
 	defer closeLog.Close()
 	log = log.With(logging.KeyRun, logging.NewID())
 
-	cfg, km, err := setup(cfgPath, debug, os.Getenv(LevelEnv), level)
+	cfg, km, err := setup(cfgPath, debug, os.Getenv(LevelEnv), level, log)
 	if err != nil {
 		log.Error("setup failed", logging.KeyErr, err.Error())
 		fmt.Fprintln(stderr, err)
@@ -107,7 +107,8 @@ func start(dir, cfgPath string, debug bool, stderr io.Writer) int {
 		return 1
 	}
 	log.Info("start", logging.KeyVersion, Version, "config", cfgPath, logging.KeyDir, dir, "log_level", level.Level().String())
-	err = tui.Run(context.Background(), km, log, tui.Settings{ThemeDark: cfg.Theme.Dark, ThemeLight: cfg.Theme.Light, Dir: config.TildePath(dir)})
+	home, _ := os.UserHomeDir()
+	err = tui.Run(context.Background(), km, log, tui.Settings{ThemeDark: cfg.Theme.Dark, ThemeLight: cfg.Theme.Light, Dir: dir, Home: home})
 	if err != nil {
 		log.Error("the screen stopped", logging.KeyErr, err.Error())
 		fmt.Fprintf(stderr, "bb: %v\n", err)
@@ -117,14 +118,20 @@ func start(dir, cfgPath string, debug bool, stderr io.Writer) int {
 	return 0
 }
 
-// setup reads the config file at path, writing the first-run file when
-// there is none, makes the keymap from it, and sets level: debug wins,
-// then env (BB_LOG_LEVEL), then the file.
-func setup(path string, debug bool, env string, level *slog.LevelVar) (config.File, keymap.Map, error) {
+// setup reads the config file at path, makes the keymap from it, and sets
+// level: debug wins, then env (BB_LOG_LEVEL), then the file.
+//
+// At the default path a missing file is written with no setting in it, and
+// bb starts with the defaults when it cannot be written: bb needs no file
+// to run. A path given with --config must hold a file, so that a mistyped
+// one does not start bb quietly with the defaults.
+func setup(path string, debug bool, env string, level *slog.LevelVar, log *slog.Logger) (config.File, keymap.Map, error) {
 	if path == config.Path() {
 		if err := config.WriteTemplate(path); err != nil {
-			return config.File{}, keymap.Map{}, fmt.Errorf("bb: write the config file: %w", err)
+			log.Warn("could not write the config file", "path", path, logging.KeyErr, err.Error())
 		}
+	} else if _, err := os.Stat(path); err != nil {
+		return config.File{}, keymap.Map{}, fmt.Errorf("bb: --config: %w", err)
 	}
 	cfg, err := config.Load(path)
 	if err != nil {
