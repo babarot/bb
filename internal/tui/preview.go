@@ -12,12 +12,14 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/babarot/bb/internal/model"
 	"github.com/babarot/bb/internal/name"
 	"github.com/babarot/bb/internal/preview"
+	"github.com/babarot/bb/internal/theme"
 )
 
 // The preview shows the file under the active pane's cursor: in place of
@@ -134,6 +136,16 @@ func (m *Model) peek(ctx context.Context, path string, size int64, n int, gen ui
 			}
 		}
 		s := &shown{path: path, size: size, light: light}
+		if _, _, in := model.SplitArchive(path); model.IsZip(path) && !in && !viewer {
+			s.kind = preview.KindArchive
+			var es []model.Entry
+			es, s.err = eng.List(ctx, path+model.ArchiveMark)
+			if ctx.Err() != nil {
+				return nil
+			}
+			s.lines, s.read = archiveLines(es, pal), size
+			return peekedMsg{gen: gen, viewer: viewer, s: s}
+		}
 		data, err := eng.Peek(ctx, path, n)
 		if ctx.Err() != nil {
 			return nil
@@ -364,8 +376,28 @@ func (m *Model) shownBody(s *shown, slot *imageSlot, w, h int) []string {
 		return append(lines, info)
 	}
 	lines := m.shownLines(s)
-	if s.kind == preview.KindBinary {
+	switch s.kind {
+	case preview.KindBinary:
 		lines = append([]string{m.st.label.Render(fmt.Sprintf("binary · %s", human(s.size)))}, lines...)
+	case preview.KindArchive:
+		lines = append(lines, "", m.st.label.Render("enter opens it as a read-only directory"))
+	}
+	return lines
+}
+
+// archiveLines are the lines of a zip's preview: what is at its top, a
+// directory with a / after it.
+func archiveLines(es []model.Entry, pal theme.Palette) []string {
+	base := lipgloss.NewStyle().Background(lipgloss.Color(pal.Base))
+	dir := base.Foreground(lipgloss.Color(pal.Blue))
+	lines := []string{base.Foreground(lipgloss.Color(pal.Dim)).Render(fmt.Sprintf("zip · %d at its top", len(es)))}
+	for _, e := range es {
+		n := name.Display(e.Name)
+		if e.Kind == model.KindDir {
+			lines = append(lines, dir.Render(n+"/"))
+			continue
+		}
+		lines = append(lines, n)
 	}
 	return lines
 }
@@ -617,8 +649,11 @@ func (m *Model) previewLines() int {
 		return 0
 	}
 	n := len(m.shownLines(pv.cur))
-	if pv.cur.kind == preview.KindBinary {
+	switch pv.cur.kind {
+	case preview.KindBinary:
 		n++
+	case preview.KindArchive:
+		n += 2
 	}
 	return n
 }

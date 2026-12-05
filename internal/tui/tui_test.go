@@ -51,6 +51,8 @@ type fakeEngine struct {
 	retried []uint64
 	// files are the contents Peek reads, by path.
 	files map[string][]byte
+	// lists are the entries List reads, by path.
+	lists map[string][]model.Entry
 }
 
 func (f *fakeEngine) Start(spec engine.JobSpec) uint64 {
@@ -64,6 +66,14 @@ func (f *fakeEngine) Peek(_ context.Context, path string, n int) ([]byte, error)
 		return nil, os.ErrNotExist
 	}
 	return b[:min(n, len(b))], nil
+}
+
+func (f *fakeEngine) List(_ context.Context, path string) ([]model.Entry, error) {
+	es, ok := f.lists[path]
+	if !ok {
+		return nil, os.ErrNotExist
+	}
+	return es, nil
 }
 
 func (f *fakeEngine) Stop(id uint64) { f.stopped = append(f.stopped, id) }

@@ -20,7 +20,6 @@ import (
 	"github.com/babarot/bb/internal/command"
 	"github.com/babarot/bb/internal/config"
 	"github.com/babarot/bb/internal/engine"
-	bbfs "github.com/babarot/bb/internal/fs"
 	"github.com/babarot/bb/internal/logging"
 	"github.com/babarot/bb/internal/migemo"
 	"github.com/babarot/bb/internal/tui"
@@ -120,7 +119,13 @@ func start(dir, cfgPath string, debug bool, stderr io.Writer) int {
 			return command.RunPaths(ctx, trash, paths)
 		}
 	}
-	eng := engine.New(bbfs.Disk{}, opt)
+	afs := &archiveFS{}
+	afs.zips.Read = func(path string, skipped int) {
+		if skipped > 0 {
+			log.Warn("entries of a zip left out: absolute, going up out of it, or a second of a name", logging.KeyPaths, path, "skipped", skipped)
+		}
+	}
+	eng := engine.New(afs, opt)
 	defer eng.Close()
 	err = tui.Run(context.Background(), eng, km, log, tui.Settings{
 		ThemeDark: cfg.Theme.Dark, ThemeLight: cfg.Theme.Light,

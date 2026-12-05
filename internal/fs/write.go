@@ -242,9 +242,42 @@ func (Disk) CopyFile(ctx context.Context, src, tmp string, progress func(int64))
 		return res, classify("open", src, "", err)
 	}
 	defer in.Close()
+	if err := writeNew(ctx, in, src, tmp, progress); err != nil {
+		return res, err
+	}
+	res = copyMeta(src, tmp, fi)
+	return res, nil
+}
+
+// WriteNew writes what r reads to the new file tmp, telling progress of
+// the bytes written, and gives it perm and modTime; tmp is removed on
+// failure. from names where r reads from, in the errors.
+func (Disk) WriteNew(ctx context.Context, r io.Reader, from, tmp string, perm iofs.FileMode, modTime time.Time, progress func(int64)) (res CopyResult, err error) {
+	if err := writeNew(ctx, r, from, tmp, progress); err != nil {
+		return res, err
+	}
+	return Disk{}.SetMeta(tmp, from, perm, modTime), nil
+}
+
+// SetMeta gives path perm and modTime, telling what could not be set as
+// warnings; from names what they come from.
+func (Disk) SetMeta(path, from string, perm iofs.FileMode, modTime time.Time) CopyResult {
+	var res CopyResult
+	if err := os.Chmod(path, perm); err != nil {
+		warn(&res, "mode of %s not set: %v", filepath.Base(from), err)
+	}
+	if err := os.Chtimes(path, modTime, modTime); err != nil {
+		warn(&res, "time of %s not set: %v", filepath.Base(from), err)
+	}
+	return res
+}
+
+// writeNew writes what in reads to the new file tmp, synced; tmp is
+// removed on failure.
+func writeNew(ctx context.Context, in io.Reader, src, tmp string, progress func(int64)) (err error) {
 	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return res, classify("create", tmp, "", err)
+		return classify("create", tmp, "", err)
 	}
 	ok := false
 	defer func() {
@@ -258,12 +291,12 @@ func (Disk) CopyFile(ctx context.Context, src, tmp string, progress func(int64))
 	buf := make([]byte, 1<<20)
 	for {
 		if err := ctx.Err(); err != nil {
-			return res, err
+			return err
 		}
 		n, rerr := in.Read(buf)
 		if n > 0 {
 			if _, err := out.Write(buf[:n]); err != nil {
-				return res, classify("write", tmp, "", err)
+				return classify("write", tmp, "", err)
 			}
 			progress(int64(n))
 		}
@@ -271,18 +304,17 @@ func (Disk) CopyFile(ctx context.Context, src, tmp string, progress func(int64))
 			break
 		}
 		if rerr != nil {
-			return res, classify("read", src, "", rerr)
+			return classify("read", src, "", rerr)
 		}
 	}
 	if err := out.Sync(); err != nil {
-		return res, classify("sync", tmp, "", err)
+		return classify("sync", tmp, "", err)
 	}
 	if err := out.Close(); err != nil {
-		return res, classify("close", tmp, "", err)
+		return classify("close", tmp, "", err)
 	}
 	ok = true
-	res = copyMeta(src, tmp, fi)
-	return res, nil
+	return nil
 }
 
 // noExclusive makes Commit take the way of a volume without an exclusive

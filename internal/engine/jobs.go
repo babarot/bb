@@ -36,10 +36,13 @@ const (
 	JobDelete
 	JobMkdir
 	JobTrash
+	// JobExtract copies the inside of a zip, its one source, to a new
+	// directory named As.
+	JobExtract
 )
 
 func (k JobKind) String() string {
-	return [...]string{"copy", "move", "delete", "mkdir", "trash"}[k]
+	return [...]string{"copy", "move", "delete", "mkdir", "trash", "extract"}[k]
 }
 
 // JobSpec is a job asked for: its kind, its sources as absolute paths, and
@@ -48,6 +51,8 @@ type JobSpec struct {
 	Kind    JobKind
 	Sources []string
 	Dest    string
+	// As is the name an extract gives its source in Dest.
+	As string
 }
 
 // JobState is where a job is, as its events tell.
@@ -453,7 +458,7 @@ func (j *jobRun) plan() {
 			walk(filepath.Join(path, en.Name), depth+1)
 		}
 	}
-	if k := j.state.Spec.Kind; k == JobCopy || k == JobMove || k == JobDelete {
+	if k := j.state.Spec.Kind; k == JobCopy || k == JobMove || k == JobDelete || k == JobExtract {
 		for _, s := range j.state.Spec.Sources {
 			walk(s, 0)
 		}
@@ -527,6 +532,9 @@ func (j *jobRun) copy(src, dstDir string, done *[]copied, depth int) (bool, erro
 	}
 	fsys := j.e.fs
 	name := filepath.Base(src)
+	if depth == 0 && j.state.Spec.As != "" {
+		name = j.state.Spec.As
+	}
 	dst := filepath.Join(dstDir, name)
 	sid, err := fsys.Identify(src)
 	if err != nil {

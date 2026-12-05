@@ -2,6 +2,7 @@ package tui
 
 import (
 	"path/filepath"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -47,6 +48,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 // do runs action on the active pane, from a key or the palette.
 func (m *Model) do(a keymap.Action) tea.Cmd {
 	p := m.panes[m.active]
+	if why, ok := archiveRefusals[a]; ok && inArchive(p.path) {
+		m.line.Refuse(m.now(), m.km.Help(a)+": "+why)
+		return nil
+	}
 	switch a {
 	case "quit":
 		m.log.Debug("quit")
@@ -116,6 +121,8 @@ func (m *Model) do(a keymap.Action) tea.Cmd {
 		return m.openApp(p)
 	case "copy_path":
 		return m.copyPath(p)
+	case "extract":
+		m.extract(p)
 	default:
 		m.line.Refuse(m.now(), m.km.Help(a)+": not yet")
 	}
@@ -135,6 +142,11 @@ func (m *Model) enter(p *pane) tea.Cmd {
 		m.log.Debug("enter", logging.KeyDir, filepath.Join(p.path, r.Name))
 		p.open(m.eng, filepath.Join(p.path, r.Name), "", p.path)
 	case model.KindFile:
+		if model.IsZip(r.Name) && !inArchive(p.path) {
+			m.log.Debug("enter", logging.KeyDir, filepath.Join(p.path, r.Name)+model.ArchiveMark)
+			p.open(m.eng, filepath.Join(p.path, r.Name)+model.ArchiveMark, "", p.path)
+			return nil
+		}
 		return m.openViewer(filepath.Join(p.path, r.Name), r.Size)
 	default:
 		m.line.Refuse(m.now(), r.disp+" is a device, a socket or a pipe: it cannot be shown")
@@ -148,7 +160,8 @@ func (m *Model) parent(p *pane) {
 	if up == p.path {
 		return
 	}
-	p.open(m.eng, up, filepath.Base(p.path), p.path)
+	// From the top of a zip, the cursor goes back onto the zip.
+	p.open(m.eng, up, strings.TrimSuffix(filepath.Base(p.path), model.ArchiveMark), p.path)
 }
 
 // listRoom is how many rows a pane shows at the current size.

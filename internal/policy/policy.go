@@ -85,7 +85,7 @@ var (
 	ErrSameFile   = errors.New("is the file itself")
 	ErrIntoItself = errors.New("cannot go into itself")
 	ErrKind       = errors.New("is in the way: a directory and a file cannot replace each other")
-	ErrSpecial    = errors.New("is a device, a socket or a pipe: not copied")
+	ErrSpecial    = errors.New("is a device, a socket, a pipe or a link in an archive: not copied")
 )
 
 // Transfer decides the step of a copy or a move of src to where dst

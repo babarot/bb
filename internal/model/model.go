@@ -6,6 +6,7 @@ package model
 import (
 	"errors"
 	"io/fs"
+	"strings"
 	"time"
 )
 
@@ -61,6 +62,9 @@ type Volume struct {
 	FSType string
 	// MountPoint is where the volume is mounted.
 	MountPoint string
+	// ReadOnly is true for what nothing is written to, as the inside of
+	// an archive.
+	ReadOnly bool
 }
 
 // Listing is a directory as it was read. It is not changed once it is
@@ -131,3 +135,33 @@ type PathsError struct {
 
 func (e *PathsError) Error() string { return e.Err.Error() }
 func (e *PathsError) Unwrap() error { return e.Err }
+
+// ArchiveMark follows the path of a zip file to name its inside, which is
+// shown as a directory: /d/a.zip: is its top, /d/a.zip:/x/y.txt a file in
+// it. filepath.Dir and filepath.Join work on these paths as on others.
+const ArchiveMark = ":"
+
+// SplitArchive splits a path inside a zip into the path of the zip and the
+// path in it ("" for its top); ok is false for a path on the disk. Only
+// the first zip counts: a zip in a zip is a file.
+func SplitArchive(path string) (zip, inner string, ok bool) {
+	lower := strings.ToLower(path)
+	for i := 0; ; {
+		j := strings.Index(lower[i:], ".zip"+ArchiveMark)
+		if j < 0 {
+			return "", "", false
+		}
+		end := i + j + len(".zip")
+		rest := path[end+len(ArchiveMark):]
+		if rest == "" || rest[0] == '/' {
+			return path[:end], strings.TrimPrefix(rest, "/"), true
+		}
+		i = end
+	}
+}
+
+// IsZip reports whether name is that of a zip file, which opens as a
+// directory.
+func IsZip(name string) bool {
+	return strings.HasSuffix(strings.ToLower(name), ".zip")
+}

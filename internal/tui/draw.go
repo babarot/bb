@@ -197,6 +197,9 @@ func (m *Model) drawPane(p *pane, active bool, w, h int) []string {
 		if p.vol.Network {
 			note += " · network"
 		}
+		if p.vol.ReadOnly {
+			note += " · read only"
+		}
 		note += " "
 	}
 	pathStyle := m.st.pathOff
@@ -566,6 +569,9 @@ func (m *Model) status() string {
 		v := p.vol.FSType
 		if p.vol.Network {
 			v += " · network"
+		}
+		if p.vol.ReadOnly {
+			v += " · read only"
 		}
 		right = append(right, v)
 	}

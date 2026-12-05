@@ -9,8 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -395,5 +397,32 @@ func TestReadHead(t *testing.T) {
 		if _, err := (Disk{}).ReadHead(context.Background(), fifo, 4); err == nil {
 			t.Error("a pipe was read")
 		}
+	}
+}
+
+// WriteNew writes a new file with the mode and time given, never over one
+// there, and leaves nothing when the read fails.
+func TestWriteNew(t *testing.T) {
+	dir := t.TempDir()
+	tmp := filepath.Join(dir, "tmp")
+	when := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	var n int64
+	res, err := Disk{}.WriteNew(context.Background(), strings.NewReader("hello"), "a.zip:/x", tmp, 0o640, when, func(k int64) { n += k })
+	if err != nil || len(res.Warnings) > 0 || n != 5 {
+		t.Fatal(res, err, n)
+	}
+	fi, _ := os.Stat(tmp)
+	if b, _ := os.ReadFile(tmp); string(b) != "hello" || fi.Mode().Perm() != 0o640 || !fi.ModTime().Equal(when) {
+		t.Errorf("%q %v %v", b, fi.Mode(), fi.ModTime())
+	}
+	if _, err := (Disk{}).WriteNew(context.Background(), strings.NewReader("x"), "y", tmp, 0o644, when, func(int64) {}); !errors.Is(err, iofs.ErrExist) {
+		t.Errorf("over a file there: %v", err)
+	}
+	bad := filepath.Join(dir, "bad")
+	if _, err := (Disk{}).WriteNew(context.Background(), iotest.ErrReader(errors.New("broken")), "y", bad, 0o644, when, func(int64) {}); err == nil {
+		t.Error("a failed read wrote")
+	}
+	if _, err := os.Lstat(bad); err == nil {
+		t.Error("a failed write was left")
 	}
 }

@@ -85,6 +85,13 @@ func (e *Engine) Peek(ctx context.Context, path string, n int) ([]byte, error) {
 	return e.fs.ReadHead(ctx, path, n)
 }
 
+// List reads the entries of the directory at path, sorted by name, for a
+// preview of a zip's inside. It may take long: the screen calls it from a
+// command.
+func (e *Engine) List(ctx context.Context, path string) ([]model.Entry, error) {
+	return e.fs.ReadDir(ctx, path)
+}
+
 // View is a place on screen that shows a directory, numbered by the
 // caller: the left pane, the right pane.
 type View int

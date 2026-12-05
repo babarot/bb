@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/babarot/bb/internal/engine"
+	"github.com/babarot/bb/internal/model"
 	"github.com/babarot/bb/internal/name"
 	"github.com/babarot/bb/internal/policy"
 )
@@ -64,6 +65,10 @@ func (m *Model) transfer(p *pane, kind engine.JobKind) {
 	other := m.panes[1-m.active]
 	if !other.loaded || other.err != nil {
 		m.line.Refuse(m.now(), kind.String()+": the other pane shows no directory")
+		return
+	}
+	if inArchive(other.path) {
+		m.line.Refuse(m.now(), kind.String()+": "+readOnly)
 		return
 	}
 	paths, shown := m.targets(p)
@@ -234,7 +239,7 @@ func (m *Model) ended(j engine.Job) {
 		}
 		done := map[engine.JobKind]string{
 			engine.JobCopy: "copied %s", engine.JobMove: "moved %s", engine.JobDelete: "deleted %s",
-			engine.JobMkdir: "made %s", engine.JobTrash: "sent %s to the trash",
+			engine.JobMkdir: "made %s", engine.JobTrash: "sent %s to the trash", engine.JobExtract: "extracted %s",
 		}[j.Spec.Kind]
 		m.line.Say(m.now(), fmt.Sprintf(done, jobItems(j))+notes)
 	}
@@ -247,7 +252,7 @@ func jobItems(j engine.Job) string {
 		paths = []string{j.Spec.Dest}
 	}
 	if len(paths) == 1 {
-		return name.Display(filepath.Base(paths[0]))
+		return name.Display(strings.TrimSuffix(filepath.Base(paths[0]), model.ArchiveMark))
 	}
 	return fmt.Sprintf("%d items", len(paths))
 }
@@ -424,8 +429,11 @@ func (p *jobsPopup) spec(m *Model) popupSpec {
 	var list []listItem
 	for _, j := range js {
 		text := j.Spec.Kind.String() + " " + jobItems(j)
-		if j.Spec.Kind == engine.JobCopy || j.Spec.Kind == engine.JobMove {
+		switch j.Spec.Kind {
+		case engine.JobCopy, engine.JobMove:
 			text += " to " + m.shownPath(j.Spec.Dest)
+		case engine.JobExtract:
+			text += " to " + m.shownPath(filepath.Join(j.Spec.Dest, j.Spec.As))
 		}
 		list = append(list, listItem{text: text, note: jobNote(j)})
 	}

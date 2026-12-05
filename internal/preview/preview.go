@@ -30,6 +30,8 @@ const (
 	KindBinary
 	KindImage
 	KindEmpty
+	// KindArchive is a zip, whose entries are listed.
+	KindArchive
 )
 
 // Detect says what the file named n is, from its head: an image when its

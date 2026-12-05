@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,10 +11,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/babarot/bb/internal/command"
+	"github.com/babarot/bb/internal/engine"
 	"github.com/babarot/bb/internal/logging"
 	"github.com/babarot/bb/internal/model"
 	"github.com/babarot/bb/internal/name"
 	"github.com/babarot/bb/internal/preview"
+	"github.com/babarot/bb/internal/tui/keymap"
 )
 
 // Action is a command of the config file's [[actions]].
@@ -52,6 +55,10 @@ func takesFiles(argv []string) bool {
 // yes when it asks first.
 func (m *Model) runAction(a Action) tea.Cmd {
 	p := m.panes[m.active]
+	if inArchive(p.path) {
+		m.line.Refuse(m.now(), a.Name+": "+notOnDisk)
+		return nil
+	}
 	var paths, shown []string
 	if takesFiles(a.Run) {
 		if paths, shown = m.targets(p); len(paths) == 0 {
@@ -238,4 +245,47 @@ func plural(n int, thing string) string {
 		return "a " + thing
 	}
 	return fmt.Sprintf("%d %ss", n, thing)
+}
+
+// readOnly says why nothing is written inside an archive.
+const readOnly = "an archive is read only"
+
+// archiveRefusals are the actions refused in a pane inside an archive,
+// with why: they write to it, or hand its files, which are not on the
+// disk, to another program.
+var archiveRefusals = map[keymap.Action]string{
+	"rename": readOnly, "mkdir": readOnly, "trash": readOnly, "delete": readOnly,
+	"move": readOnly + "; c copies out of it",
+	"edit": notOnDisk, "open_app": notOnDisk, "copy_path": notOnDisk,
+	"extract": "c copies out of an archive",
+}
+
+const notOnDisk = "the files of an archive are not on the disk; c copies them out"
+
+// inArchive reports whether path is inside a zip.
+func inArchive(path string) bool {
+	_, _, ok := model.SplitArchive(path)
+	return ok
+}
+
+// extract extracts the zip under the cursor of p into a new directory
+// beside it, named as the zip without .zip.
+func (m *Model) extract(p *pane) {
+	r, ok := p.current()
+	switch {
+	case !p.loaded || p.err != nil || !ok:
+		return
+	case r.gone:
+		m.line.Refuse(m.now(), r.disp+" is gone")
+		return
+	case r.Kind != model.KindFile || !model.IsZip(r.Name):
+		m.line.Refuse(m.now(), "extract: "+r.disp+" is not a zip")
+		return
+	}
+	as := r.Name[:len(r.Name)-len(".zip")]
+	if as == "" {
+		as = "zip"
+	}
+	m.start(p, engine.JobSpec{Kind: engine.JobExtract, Sources: []string{filepath.Join(p.path, r.Name) + model.ArchiveMark}, Dest: p.path, As: as})
+	m.line.Say(m.now(), "extracting "+r.disp+" to "+name.Display(as))
 }

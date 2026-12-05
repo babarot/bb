@@ -18,6 +18,7 @@ import (
 	"github.com/babarot/bb/internal/engine"
 	"github.com/babarot/bb/internal/logging"
 	"github.com/babarot/bb/internal/migemo"
+	"github.com/babarot/bb/internal/model"
 	"github.com/babarot/bb/internal/name"
 	"github.com/babarot/bb/internal/theme"
 	"github.com/babarot/bb/internal/tui/keymap"
@@ -48,6 +49,9 @@ type Engine interface {
 	// Peek reads at most n bytes from the start of a file, for the
 	// preview and the viewer; from a command, as Rename.
 	Peek(ctx context.Context, path string, n int) ([]byte, error)
+	// List reads the entries of the directory at path, as the inside of
+	// a zip for its preview.
+	List(ctx context.Context, path string) ([]model.Entry, error)
 }
 
 // Settings are what the screen takes from the config file and the
