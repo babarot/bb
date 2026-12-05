@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -162,6 +163,7 @@ func Manual(keys string) string {
 			fmt.Fprintf(&b, "#\n%s# %s = %s\n", comment(s.Doc), key, v)
 		}
 	}
+	fmt.Fprintf(&b, "\n%s#\n%s", comment(actionsDoc), commented(actionsExample))
 	fmt.Fprintf(&b, "\n%s# [keys]\n%s", comment(keysDoc), keys)
 	return b.String()
 }
@@ -170,6 +172,67 @@ const manualHead = `# Every setting of bb at its default, commented out. Copy wh
 # to change into ~/.config/bb/config.toml and change it there: a setting
 # left out takes its default, and follows it when a later version changes
 # it.
+`
+
+// Placeholders are what an argument of [[actions]] run may hold, with
+// what each becomes. Paths is an argument on its own; the others may be
+// part of one.
+var Placeholders = []struct{ Name, Doc string }{
+	{"{path}", "the path of the file under the cursor"},
+	{"{name}", "its name"},
+	{"{dir}", "the directory of the active pane"},
+	{"{other}", "the directory of the other pane"},
+	{Paths, "the paths of the marked files, or of the file under the cursor, one argument each"},
+}
+
+var placeholder = regexp.MustCompile(`\{[a-z_]+\}`)
+
+// checkActions reports what is wrong with [[actions]]: a missing name or
+// program, a name used twice, a placeholder that is not one, and {paths}
+// inside a longer argument, where it cannot become many arguments.
+func checkActions(as []Action) Problems {
+	var ps Problems
+	at := func(i int, key string, index int, format string, args ...any) {
+		ps = append(ps, Problem{Key: []string{"actions", key}, Element: i + 1, Index: index, Message: fmt.Sprintf(format, args...)})
+	}
+	seen := map[string]bool{}
+	for i, a := range as {
+		switch name := strings.TrimSpace(a.Name); {
+		case name == "":
+			ps = append(ps, Problem{Key: []string{"actions"}, Element: i + 1, Index: -1, AtKey: true, Message: "an action needs a name"})
+		case seen[name]:
+			at(i, "name", -1, "actions: %q is the name of an earlier action", name)
+		default:
+			seen[name] = true
+		}
+		if len(a.Run) == 0 || strings.TrimSpace(a.Run[0]) == "" {
+			ps = append(ps, Problem{Key: []string{"actions"}, Element: i + 1, Index: -1, AtKey: true, Message: fmt.Sprintf("actions: %q needs run, the program and its arguments", a.Name)})
+			continue
+		}
+		if placeholder.MatchString(a.Run[0]) {
+			at(i, "run", 0, "actions.run: the program comes first, before the placeholders")
+		}
+		for j, arg := range a.Run {
+			for _, p := range placeholder.FindAllString(arg, -1) {
+				if !slices.ContainsFunc(Placeholders, func(q struct{ Name, Doc string }) bool { return q.Name == p }) {
+					at(i, "run", j, "actions.run: %s is not a placeholder; they are {path}, {name}, {dir}, {other} and {paths}", p)
+				}
+			}
+			if arg != Paths && strings.Contains(arg, Paths) {
+				at(i, "run", j, "actions.run: %s must be an argument on its own, as it becomes one argument for each path", Paths)
+			}
+		}
+	}
+	return ps
+}
+
+const actionsDoc = `Commands of your own, run on the files of the active pane, in its directory, without a shell, so that a name with spaces stays one argument. Each [[actions]] has a name, which the command palette (ctrl+p) runs it by; key, a key that runs it from a pane, which may not be one a pane already reads (free it under [keys] first); run, the program and its arguments; interactive = true to give it the terminal until it ends, as an editor needs; and confirm = true to be asked first. With files marked, an action runs on them, and one that takes {path} or {name}, a single file, is refused.`
+
+const actionsExample = `[[actions]]
+key = "z"
+name = "zip the marked files"
+run = ["zip", "-r", "archive.zip", "{paths}"]
+confirm = true
 `
 
 const keysDoc = `The keys of each action, by the action's name: a key, a list of keys, or [] to leave the action with none. Keys are written as Bubble Tea reads them: "a", "A", "enter", "ctrl+p". A key set for an action is taken from the action that has it by default. ctrl+c and esc cannot be bound.`
@@ -194,6 +257,11 @@ func Reference(keys string) string {
 			fmt.Fprintf(&b, "\n### %s\n\n%s · %s: `%s`\n\n%s\n", s.Key, s.Kind.words(), label, v, s.Doc)
 		}
 	}
+	fmt.Fprintf(&b, "\n## [[actions]]\n\n%s\n\n| Placeholder | Becomes |\n|---|---|\n", actionsDoc)
+	for _, p := range Placeholders {
+		fmt.Fprintf(&b, "| `%s` | %s |\n", p.Name, p.Doc)
+	}
+	fmt.Fprintf(&b, "\nExample:\n\n```toml\n%s```\n", actionsExample)
 	fmt.Fprintf(&b, "\n## [keys]\n\n%s\n\n%s", keysDoc, keys)
 	return b.String()
 }
@@ -206,6 +274,15 @@ bb reads ` + "`$XDG_CONFIG_HOME/bb/config.toml`" + ` (` + "`~/.config/bb/config.
 
 A mistake stops bb with where it is, as ` + "`file:line:col`" + `, and the line marked.
 `
+
+// commented is text with each line commented out.
+func commented(text string) string {
+	var b strings.Builder
+	for l := range strings.SplitSeq(strings.TrimSuffix(text, "\n"), "\n") {
+		b.WriteString("# " + l + "\n")
+	}
+	return b.String()
+}
 
 // comment is text as comment lines of the manual, wrapped at 76 columns.
 func comment(text string) string {

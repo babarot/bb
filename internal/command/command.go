@@ -5,7 +5,6 @@
 package command
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -95,17 +94,39 @@ func RunPaths(ctx context.Context, argv, paths []string) error {
 // Run runs args, the program then its arguments, and waits for it. Its
 // error says the last lines the program wrote to stderr.
 func Run(ctx context.Context, args []string) error {
+	_, err := run(ctx, "", args)
+	return err
+}
+
+func run(ctx context.Context, dir string, args []string) (string, error) {
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	cmd.Dir = dir
+	var stdout, stderr tail
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		if msg := lastLines(stderr.String(), 3); msg != "" {
-			return fmt.Errorf("%s: %w: %s", args[0], err, msg)
+			return "", fmt.Errorf("%s: %w: %s", args[0], err, msg)
 		}
-		return fmt.Errorf("%s: %w", args[0], err)
+		return "", fmt.Errorf("%s: %w", args[0], err)
 	}
-	return nil
+	return strings.TrimSpace(lastLines(stdout.String(), 1)), nil
 }
+
+// tail keeps the last bytes written to it, so that a program that writes
+// much takes no more memory for it.
+type tail struct{ b []byte }
+
+const tailSize = 4 << 10
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.b = append(t.b, p...)
+	if len(t.b) > tailSize {
+		t.b = append(t.b[:0], t.b[len(t.b)-tailSize:]...)
+	}
+	return len(p), nil
+}
+
+func (t *tail) String() string { return string(t.b) }
 
 func lastLines(s string, n int) string {
 	lines := strings.Split(strings.TrimSpace(s), "\n")

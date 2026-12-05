@@ -36,6 +36,11 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			}
 		}
 	}
+	for _, a := range m.set.Actions {
+		if a.Key == k {
+			return m.runAction(a)
+		}
+	}
 	return nil
 }
 
@@ -105,6 +110,12 @@ func (m *Model) do(a keymap.Action) tea.Cmd {
 		m.delete(p)
 	case "mkdir":
 		m.mkdir(p)
+	case "edit":
+		return m.edit(p)
+	case "open_app":
+		return m.openApp(p)
+	case "copy_path":
+		return m.copyPath(p)
 	default:
 		m.line.Refuse(m.now(), m.km.Help(a)+": not yet")
 	}

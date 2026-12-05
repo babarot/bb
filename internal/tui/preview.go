@@ -588,6 +588,9 @@ func nextImageID() int {
 // bye quits, after taking away the images on the terminal: a terminal
 // keeps an image until told to free it.
 func (m *Model) bye() tea.Cmd {
+	if m.cmdStop != nil {
+		m.cmdStop()
+	}
 	var ids []int
 	for _, slot := range []*imageSlot{&m.preview.slot, m.viewSlot()} {
 		if slot != nil && slot.sent {

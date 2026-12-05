@@ -70,6 +70,13 @@ type Settings struct {
 	// PreviewSplit puts the preview below both panes ([preview] position
 	// "split"), instead of in place of the other pane.
 	PreviewSplit bool
+	// Actions are the commands of the config file's [[actions]].
+	Actions []Action
+	// Editor is the editor and its arguments, before the paths.
+	Editor []string
+	// Open is the program that opens a file with the system's default
+	// app, before the path; none when there is no such program.
+	Open []string
 	// Migemo loads the migemo dictionary; nil when there is none.
 	Migemo func() (*migemo.Dict, error)
 	// NoPlaceholders says the terminal answers the kitty graphics query
@@ -98,6 +105,11 @@ type Model struct {
 	set Settings
 	loc *time.Location
 	now func() time.Time
+	// commands is how many commands bb started run while it goes on;
+	// cmdStop stops them, as bb quits.
+	commands int
+	cmdCtx   context.Context
+	cmdStop  context.CancelFunc
 
 	panes  [2]*pane
 	active int
@@ -269,6 +281,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.encoded(msg)
 	case migemoMsg:
 		m.migemoLoaded(msg)
+	case ranMsg:
+		m.ran(msg)
+		return m.tick()
 	default:
 		m.terminalAnswer(msg)
 	}

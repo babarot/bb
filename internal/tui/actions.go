@@ -1,0 +1,224 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/babarot/bb/internal/command"
+	"github.com/babarot/bb/internal/logging"
+	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/bb/internal/name"
+	"github.com/babarot/bb/internal/preview"
+)
+
+// Action is a command of the config file's [[actions]].
+type Action struct {
+	// Key runs it from a pane; none when empty.
+	Key string
+	// Name is what the palette and the status line call it.
+	Name string
+	// Run is the program and its arguments, with the placeholders
+	// command.Expand replaces.
+	Run []string
+	// Interactive gives it the terminal until it ends.
+	Interactive bool
+	// Confirm asks before it runs.
+	Confirm bool
+}
+
+// ranMsg says a command bb started has ended.
+type ranMsg struct {
+	name string
+	// out is the last line it wrote.
+	out string
+	// terminal says it had the terminal, so it was not counted as running.
+	terminal bool
+	err      error
+}
+
+// takesFiles reports whether argv has a placeholder of the files acted on.
+func takesFiles(argv []string) bool {
+	return slices.ContainsFunc(argv, func(a string) bool {
+		return a == command.PathsPlaceholder || strings.Contains(a, "{path}") || strings.Contains(a, "{name}")
+	})
+}
+
+// runAction runs a on the targets of the active pane, once the user says
+// yes when it asks first.
+func (m *Model) runAction(a Action) tea.Cmd {
+	p := m.panes[m.active]
+	var paths, shown []string
+	if takesFiles(a.Run) {
+		if paths, shown = m.targets(p); len(paths) == 0 {
+			if r, ok := p.current(); !ok || !r.gone {
+				m.line.Refuse(m.now(), a.Name+": there is no file to run it on")
+			}
+			return nil
+		}
+	}
+	args, err := command.Expand(a.Run, command.Vars{Paths: paths, Dir: p.path, Other: m.panes[1-m.active].path})
+	if err != nil {
+		m.line.Refuse(m.now(), a.Name+": "+err.Error())
+		return nil
+	}
+	run := func() tea.Cmd {
+		clear(p.marks)
+		return m.execute(a.Name, p.path, args, a.Interactive)
+	}
+	if !a.Confirm {
+		return run()
+	}
+	body := []string{"Run " + a.Name + "?", ""}
+	if len(shown) > 0 {
+		body[0] = "Run " + a.Name + " on " + items(shown) + "?"
+	}
+	body = append(body, "  "+quoted(args))
+	m.openPopup(&confirmPopup{title: a.Name, body: body, yes: "run", run: run})
+	return nil
+}
+
+// quoted is args as one line, an argument with a space or a quote in it
+// quoted, to show what will run.
+func quoted(args []string) string {
+	out := make([]string, len(args))
+	for i, a := range args {
+		out[i] = a
+		if a == "" || strings.ContainsAny(a, " \t\"'\\") {
+			out[i] = strconv.Quote(a)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// execute runs args in dir: one that takes the terminal has it until it
+// ends, and bb waits; another runs while bb goes on, and is stopped when bb
+// quits.
+func (m *Model) execute(name, dir string, args []string, terminal bool) tea.Cmd {
+	m.log.Info("run", "name", name, logging.KeyDir, dir, "args", args)
+	if terminal {
+		done := func(err error) tea.Msg { return ranMsg{name: name, terminal: true, err: err} }
+		return tea.Sequence(m.hideImages(), tea.Exec(command.NewTerminal(dir, args), done))
+	}
+	if m.cmdCtx == nil {
+		m.cmdCtx, m.cmdStop = context.WithCancel(context.Background())
+	}
+	ctx := m.cmdCtx
+	m.commands++
+	m.line.Say(m.now(), "running "+name)
+	return func() tea.Msg {
+		out, err := command.RunIn(ctx, dir, args)
+		return ranMsg{name: name, out: out, err: err}
+	}
+}
+
+// ran takes the end of a command: it says how it went, and reads both
+// panes again, since it may have changed them.
+func (m *Model) ran(msg ranMsg) {
+	if !msg.terminal {
+		m.commands--
+	}
+	if msg.err != nil {
+		m.log.Warn("run failed", "name", msg.name, logging.KeyErr, msg.err.Error())
+		m.line.Fail(m.now(), msg.name+": "+msg.err.Error())
+	} else if !msg.terminal {
+		said := "done"
+		if msg.out != "" {
+			said = name.Display(msg.out)
+		}
+		m.line.Say(m.now(), msg.name+": "+said)
+	}
+	for _, p := range m.panes {
+		if p.loaded {
+			m.eng.Reload(p.view)
+		}
+	}
+}
+
+// hideImages takes the images bb drew off the terminal before a program
+// is given it; they are sent again after.
+func (m *Model) hideImages() tea.Cmd {
+	var ids []int
+	for _, slot := range []*imageSlot{&m.preview.slot, m.viewSlot()} {
+		if slot != nil && slot.sent {
+			ids = append(ids, slot.id)
+			slot.sent = false
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return m.gfx(preview.DeleteImages(ids))
+}
+
+// fileTargets are the targets of p, refused when one is a directory.
+func (m *Model) fileTargets(p *pane, what string) (paths, shown []string, ok bool) {
+	paths, shown = m.targets(p)
+	if len(paths) == 0 {
+		return nil, nil, false
+	}
+	rows := p.marked()
+	if len(rows) == 0 {
+		r, _ := p.current()
+		rows = []row{r}
+	}
+	for _, r := range rows {
+		if r.Kind == model.KindDir {
+			m.line.Refuse(m.now(), fmt.Sprintf("%s: %s is a directory", what, r.disp))
+			return nil, nil, false
+		}
+	}
+	return paths, shown, true
+}
+
+// edit opens the targets of p in the editor, which has the terminal until
+// it ends.
+func (m *Model) edit(p *pane) tea.Cmd {
+	paths, _, ok := m.fileTargets(p, "edit")
+	if !ok {
+		return nil
+	}
+	clear(p.marks)
+	return m.execute("edit", p.path, append(slices.Clone(m.set.Editor), paths...), true)
+}
+
+// openApp opens each target of p with the system's default app.
+func (m *Model) openApp(p *pane) tea.Cmd {
+	if len(m.set.Open) == 0 {
+		m.line.Refuse(m.now(), "open with the default app: this system has no way to")
+		return nil
+	}
+	paths, shown := m.targets(p)
+	if len(paths) == 0 {
+		return nil
+	}
+	clear(p.marks)
+	cmds := make([]tea.Cmd, len(paths))
+	for i, path := range paths {
+		cmds[i] = m.execute("open "+shown[i], p.path, append(slices.Clone(m.set.Open), path), false)
+	}
+	return tea.Batch(cmds...)
+}
+
+// copyPath puts the paths of the targets of p on the clipboard, a line
+// each, through the terminal.
+func (m *Model) copyPath(p *pane) tea.Cmd {
+	paths, shown := m.targets(p)
+	if len(paths) == 0 {
+		return nil
+	}
+	m.line.Say(m.now(), "copied the path of "+items(shown))
+	return tea.SetClipboard(strings.Join(paths, "\n"))
+}
+
+// plural is n things, with the a of one.
+func plural(n int, thing string) string {
+	if n == 1 {
+		return "a " + thing
+	}
+	return fmt.Sprintf("%d %ss", n, thing)
+}

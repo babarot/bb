@@ -32,6 +32,8 @@ type File struct {
 	Search  Search  `toml:"search"`
 	Theme   Theme   `toml:"theme"`
 	Log     Log     `toml:"log"`
+	// Actions are the commands of [[actions]], in the order of the file.
+	Actions []Action `toml:"actions"`
 	// Keys are the keys set for each action, by its name; the keymap
 	// checks them.
 	Keys map[string]KeyList `toml:"-"`
@@ -51,6 +53,23 @@ type Trash struct {
 type Search struct {
 	// MigemoDict is the path of a migemo dictionary, or Off.
 	MigemoDict string `toml:"migemo_dict"`
+}
+
+// Action is a command of [[actions]]: a program run on the files of the
+// active pane, with no shell.
+type Action struct {
+	// Key runs it from a pane; none when empty, and the palette runs it
+	// by Name.
+	Key string `toml:"key"`
+	// Name is what the palette and the messages call it.
+	Name string `toml:"name"`
+	// Run is the program and its arguments, in which the placeholders are
+	// replaced (see Placeholders).
+	Run []string `toml:"run"`
+	// Interactive gives it the terminal until it ends, as an editor needs.
+	Interactive bool `toml:"interactive"`
+	// Confirm asks before it runs.
+	Confirm bool `toml:"confirm"`
 }
 
 type Theme struct {
@@ -77,6 +96,7 @@ type doc struct {
 	Search  Search         `toml:"search"`
 	Theme   Theme          `toml:"theme"`
 	Log     Log            `toml:"log"`
+	Actions []Action       `toml:"actions"`
 	Keys    map[string]any `toml:"keys"`
 }
 
@@ -157,8 +177,9 @@ func Parse(path string, src []byte) (File, error) {
 		return File{}, Report(path, decodeProblems(err))
 	}
 	cfg.Preview, cfg.Trash, cfg.Search, cfg.Theme, cfg.Log = d.Preview, d.Trash, d.Search, d.Theme, d.Log
+	cfg.Actions = d.Actions
 	cfg.Keys = keysFrom(d.Keys)
-	if ps := checkSettings(cfg); len(ps) > 0 {
+	if ps := append(checkSettings(cfg), checkActions(cfg.Actions)...); len(ps) > 0 {
 		return File{}, Report(path, ps)
 	}
 	return cfg, nil

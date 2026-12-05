@@ -207,8 +207,16 @@ func TestSettingsMatchDoc(t *testing.T) {
 func TestManualParses(t *testing.T) {
 	setting, header := regexp.MustCompile(`^[a-z_]+ = `), regexp.MustCompile(`^\[[a-z_]+\]$`)
 	var b strings.Builder
+	example := false // the [[actions]] example sets no default
 	for line := range strings.SplitSeq(Manual(""), "\n") {
-		if l, ok := strings.CutPrefix(line, "# "); ok && (setting.MatchString(l) || header.MatchString(l)) && !strings.Contains(l, "{paths}\"]") {
+		l, ok := strings.CutPrefix(line, "# ")
+		switch {
+		case l == "[[actions]]":
+			example = true
+		case header.MatchString(l):
+			example = false
+		}
+		if ok && !example && (setting.MatchString(l) || header.MatchString(l)) && !strings.Contains(l, "{paths}\"]") {
 			b.WriteString(l + "\n")
 		}
 	}
@@ -218,5 +226,43 @@ func TestManualParses(t *testing.T) {
 	}
 	if !reflect.DeepEqual(cfg, Default()) {
 		t.Errorf("the manual's values are not the defaults: %+v", cfg)
+	}
+}
+
+func TestActions(t *testing.T) {
+	cfg, err := Parse("c.toml", []byte(`
+[[actions]]
+key = "z"
+name = "zip"
+run = ["zip", "-r", "a.zip", "{paths}"]
+confirm = true
+
+[[actions]]
+name = "edit in vim"
+run = ["vim", "--", "{path}"]
+interactive = true
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Actions) != 2 || cfg.Actions[0].Key != "z" || !cfg.Actions[0].Confirm || !cfg.Actions[1].Interactive {
+		t.Errorf("actions %+v", cfg.Actions)
+	}
+	for _, tt := range []struct{ src, want string }{
+		{"[[actions]]\nrun = [\"ls\"]\n", "c.toml:1:3: an action needs a name"},
+		{"[[actions]]\nname = \"a\"\n", "needs run"},
+		{"[[actions]]\nname = \"a\"\nrun = [\"ls\"]\n[[actions]]\nname = \"a\"\nrun = [\"ls\"]\n", "c.toml:5:8: actions: \"a\" is the name of an earlier action"},
+		{"[[actions]]\nname = \"a\"\nrun = [\"ls\", \"{file}\"]\n", "c.toml:3:14: actions.run: {file} is not a placeholder"},
+		{"[[actions]]\nname = \"a\"\nrun = [\"ls\", \"--x={paths}\"]\n", "must be an argument on its own"},
+		{"[[actions]]\nname = \"a\"\nrun = [\"{path}\"]\n", "the program comes first"},
+	} {
+		path := filepath.Join(t.TempDir(), "c.toml")
+		if err := os.WriteFile(path, []byte(tt.src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Load(path)
+		if err == nil || !strings.Contains(strings.ReplaceAll(err.Error(), path, "c.toml"), tt.want) {
+			t.Errorf("%q: %v, want %q", tt.src, err, tt.want)
+		}
 	}
 }

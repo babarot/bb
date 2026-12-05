@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -126,6 +127,9 @@ func start(dir, cfgPath string, debug bool, stderr io.Writer) int {
 		Dir: dir, Home: home, Trash: cfg.Trash.Command, Records: recs, Run: run,
 		PreviewSplit: cfg.Preview.Position == "split",
 		Migemo:       migemoLoader(cfg.Search.MigemoDict, home),
+		Actions:      tuiActions(cfg.Actions),
+		Editor:       editor(os.Getenv("EDITOR")),
+		Open:         opener(runtime.GOOS),
 		// WezTerm answers the kitty graphics query but does not draw the
 		// placeholders; a multiplexer may set TERM_PROGRAM to itself.
 		NoPlaceholders: os.Getenv("TERM_PROGRAM") == "WezTerm" || os.Getenv("WEZTERM_PANE") != "",
@@ -159,6 +163,9 @@ func setup(path string, debug bool, env string, level *slog.LevelVar, log *slog.
 		return config.File{}, keymap.Map{}, err
 	}
 	km, ps := keys(cfg.Keys)
+	if len(ps) == 0 {
+		ps = actionKeys(cfg.Actions, km)
+	}
 	if len(ps) > 0 {
 		return config.File{}, keymap.Map{}, config.Report(path, ps)
 	}
@@ -205,6 +212,61 @@ func keys(set map[string]config.KeyList) (keymap.Map, config.Problems) {
 		return keymap.Map{}, ps
 	}
 	return km, nil
+}
+
+// actionKeys are the mistakes in the keys of [[actions]]: a key no key
+// press is read as, and a key a pane already reads, for an action of bb's
+// or an earlier one of the file.
+func actionKeys(as []config.Action, km keymap.Map) config.Problems {
+	var ps config.Problems
+	owner := map[string]string{}
+	for i, a := range as {
+		if a.Key == "" {
+			continue
+		}
+		at := func(format string, args ...any) {
+			ps = append(ps, config.Problem{Key: []string{"actions", "key"}, Element: i + 1, Index: -1, Message: "actions.key: " + fmt.Sprintf(format, args...)})
+		}
+		if err := keymap.CheckKey(a.Key); err != nil {
+			at("%v", err)
+		} else if b, ok := km.InPane(a.Key); ok {
+			at("%q is also %s's key; set keys.%s to another key, or [] to free it", a.Key, b, b)
+		} else if name, ok := owner[a.Key]; ok {
+			at("%q is also the key of %q", a.Key, name)
+		} else {
+			owner[a.Key] = a.Name
+		}
+	}
+	return ps
+}
+
+// tuiActions are the actions of the config file as the screen takes them.
+func tuiActions(as []config.Action) []tui.Action {
+	out := make([]tui.Action, len(as))
+	for i, a := range as {
+		out[i] = tui.Action{Key: a.Key, Name: a.Name, Run: a.Run, Interactive: a.Interactive, Confirm: a.Confirm}
+	}
+	return out
+}
+
+// editor is $EDITOR as its words, as a shell would split a plain one; vi
+// when it is not set.
+func editor(env string) []string {
+	if f := strings.Fields(env); len(f) > 0 {
+		return f
+	}
+	return []string{"vi"}
+}
+
+// opener is the program that opens a file with the default app of goos.
+func opener(goos string) []string {
+	switch goos {
+	case "darwin":
+		return []string{"open"}
+	case "linux", "freebsd", "openbsd", "netbsd":
+		return []string{"xdg-open"}
+	}
+	return nil
 }
 
 // startDir is the directory the panes start in: dir, or the working

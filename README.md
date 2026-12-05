@@ -8,6 +8,8 @@ bb is at an early stage. It shows two panes you move in and between with the key
 
 `/` searches the names in the pane as you type, and `n` goes to the next match. With `migemo_dict` under `[search]` set to C/Migemo's dictionary (`share/migemo/utf-8/migemo-dict` of the cmigemo package), romaji finds Japanese names too: `kanji` finds 漢字.
 
+`e` opens the marked files, or the one under the cursor, in `$EDITOR`, `O` opens them with the system's default app, and `Y` copies their paths. Commands of your own go under `[[actions]]` in the config file, each with a name, a key if you want one, and the program and its arguments, in which `{path}`, `{name}`, `{paths}`, `{dir}` and `{other}` are replaced; they run without a shell, so a name with a space stays one argument.
+
 A copy never replaces a file you did not choose to replace: a file is written under a temporary name and given its own only if nothing took it meanwhile, a file you chose to overwrite is replaced only if it is still the one you saw, and a move across volumes deletes a source only once all of it is copied, and only the files unchanged since.
 
 ## Build

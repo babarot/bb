@@ -169,6 +169,17 @@ func (m Map) Matches(a Action, pressed string) bool {
 	return slices.Contains(m.keys[a], pressed)
 }
 
+// InPane is the action a key runs in a pane, if one does: an action of a
+// pane, of moving, or of everywhere.
+func (m Map) InPane(key string) (Action, bool) {
+	for _, d := range Defaults {
+		if (d.Scope == ScopePane || d.Scope == ScopeNav || d.Scope == ScopeGlobal) && slices.Contains(m.keys[d.Action], key) {
+			return d.Action, true
+		}
+	}
+	return "", false
+}
+
 // Actions are the actions of scope, in the order of Defaults.
 func (m Map) Actions(s Scope) []Action {
 	var as []Action

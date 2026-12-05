@@ -62,6 +62,28 @@ one of `debug`, `info`, `warn`, `error` · Default: `"info"`
 
 What is written to the log file. --debug and BB_LOG_LEVEL win over it.
 
+## [[actions]]
+
+Commands of your own, run on the files of the active pane, in its directory, without a shell, so that a name with spaces stays one argument. Each [[actions]] has a name, which the command palette (ctrl+p) runs it by; key, a key that runs it from a pane, which may not be one a pane already reads (free it under [keys] first); run, the program and its arguments; interactive = true to give it the terminal until it ends, as an editor needs; and confirm = true to be asked first. With files marked, an action runs on them, and one that takes {path} or {name}, a single file, is refused.
+
+| Placeholder | Becomes |
+|---|---|
+| `{path}` | the path of the file under the cursor |
+| `{name}` | its name |
+| `{dir}` | the directory of the active pane |
+| `{other}` | the directory of the other pane |
+| `{paths}` | the paths of the marked files, or of the file under the cursor, one argument each |
+
+Example:
+
+```toml
+[[actions]]
+key = "z"
+name = "zip the marked files"
+run = ["zip", "-r", "archive.zip", "{paths}"]
+confirm = true
+```
+
 ## [keys]
 
 The keys of each action, by the action's name: a key, a list of keys, or [] to leave the action with none. Keys are written as Bubble Tea reads them: "a", "A", "enter", "ctrl+p". A key set for an action is taken from the action that has it by default. ctrl+c and esc cannot be bound.

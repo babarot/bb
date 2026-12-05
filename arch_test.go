@@ -37,7 +37,7 @@ var layers = []layer{
 	{"internal/preview", 1, []string{"internal/name", "internal/theme"}, []string{"github.com/alecthomas/chroma/v2", "github.com/charmbracelet/x/ansi", "golang.org/x/image"}, "What a preview shows of a file's head: highlighted text, a hex dump, an image in half blocks or encoded for the terminal to draw"},
 	{"internal/fs", 2, []string{"internal/model"}, []string{"github.com/fsnotify/fsnotify", "golang.org/x/sys/unix"}, "Reading and changing the file system: a directory's entries (getattrlistbulk on macOS), the volume a path is on, watching a directory for changes, and renaming without replacing"},
 	{"internal/engine", 3, []string{"internal/logging", "internal/model", "internal/policy"}, nil, "What bb knows of the directories on screen, and the one place that reads and changes them: generations, limits on reads at once, watches and polls, renames"},
-	{"internal/tui", 4, []string{"internal/engine", "internal/logging", "internal/migemo", "internal/model", "internal/name", "internal/policy", "internal/preview", "internal/theme", "internal/tui/keymap", "internal/tui/statusline"}, []string{"charm.land/bubbletea/v2", "charm.land/lipgloss/v2", "github.com/charmbracelet/ultraviolet", "github.com/charmbracelet/x/ansi"}, "The screen: the two panes, the log area, the status line, the popups and the mouse"},
+	{"internal/tui", 4, []string{"internal/command", "internal/engine", "internal/logging", "internal/migemo", "internal/model", "internal/name", "internal/policy", "internal/preview", "internal/theme", "internal/tui/keymap", "internal/tui/statusline"}, []string{"charm.land/bubbletea/v2", "charm.land/lipgloss/v2", "github.com/charmbracelet/ultraviolet", "github.com/charmbracelet/x/ansi"}, "The screen: the two panes, the log area, the status line, the popups and the mouse"},
 	{"internal/app", 5, []string{"internal/command", "internal/config", "internal/engine", "internal/fs", "internal/logging", "internal/migemo", "internal/tui", "internal/tui/keymap"}, nil, "Putting it together: flags, the config file, the log, the keymap, the engine, and starting the screen"},
 	{"", 6, []string{"internal/app"}, nil, "Calls app.Run"},
 }
@@ -55,9 +55,8 @@ type layer struct {
 
 // reach are the parts of the standard library that reach outside the
 // process, and the packages allowed to use each: running other programs
-// belongs to the package that runs the trash command and the editor, which
-// does not exist yet, and the system calls to the package that reads the
-// disk.
+// belongs to the package that runs the trash command, the actions and the
+// editor, and the system calls to the package that reads the disk.
 var reach = map[string][]string{
 	"net":      {},
 	"net/http": {},

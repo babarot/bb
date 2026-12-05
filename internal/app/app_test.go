@@ -160,3 +160,41 @@ func TestStartDir(t *testing.T) {
 		t.Error("a directory that is not there")
 	}
 }
+
+// The key of an action may not be one a pane reads already, another
+// action's, or a key no key press is read as; one freed in [keys] is fine.
+func TestSetupActionKeys(t *testing.T) {
+	for _, tt := range []struct{ src, want string }{
+		{"[[actions]]\nkey = \"c\"\nname = \"a\"\nrun = [\"ls\"]\n", `:2:7: actions.key: "c" is also copy's key; set keys.copy to another key, or [] to free it`},
+		{"[[actions]]\nkey = \"z\"\nname = \"a\"\nrun = [\"ls\"]\n[[actions]]\nkey = \"z\"\nname = \"b\"\nrun = [\"ls\"]\n", `:6:7: actions.key: "z" is also the key of "a"`},
+		{"[[actions]]\nkey = \"Ctrl+z\"\nname = \"a\"\nrun = [\"ls\"]\n", `:2:7: actions.key:`},
+		{"[keys]\ncopy = \"C\"\n[[actions]]\nkey = \"c\"\nname = \"a\"\nrun = [\"ls\"]\n", ""},
+	} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(path, []byte(tt.src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := setup(path, false, "", new(slog.LevelVar), logging.Discard())
+		if tt.want == "" {
+			if err != nil {
+				t.Errorf("%q: %v", tt.src, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%q: %v, want %q", tt.src, err, tt.want)
+		}
+	}
+}
+
+func TestEditorAndOpener(t *testing.T) {
+	if got := editor("code  -w"); strings.Join(got, ",") != "code,-w" {
+		t.Errorf("editor %q", got)
+	}
+	if got := editor(" "); strings.Join(got, ",") != "vi" {
+		t.Errorf("no $EDITOR: %q", got)
+	}
+	if opener("darwin")[0] != "open" || opener("linux")[0] != "xdg-open" || opener("windows") != nil {
+		t.Error("opener")
+	}
+}

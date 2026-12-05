@@ -159,20 +159,30 @@ func (m *Model) running() int {
 // stopped, and what they were writing removed.
 func (m *Model) quit() tea.Cmd {
 	n := m.running()
-	if n == 0 {
+	if n+m.commands == 0 {
 		return m.bye()
 	}
 	if c, ok := m.pop.(*confirmPopup); ok && c.quit {
 		// Asked to quit again while asked: quit.
 		return c.run()
 	}
-	what := "a job is"
-	if n > 1 {
-		what = fmt.Sprintf("%d jobs are", n)
+	var what string
+	switch {
+	case n == 1:
+		what = "a job"
+	case n > 1:
+		what = fmt.Sprintf("%d jobs", n)
 	}
+	switch {
+	case m.commands > 0 && what != "":
+		what += " and " + plural(m.commands, "command")
+	case m.commands > 0:
+		what = plural(m.commands, "command")
+	}
+	what += map[bool]string{true: " is", false: " are"}[n+m.commands == 1]
 	m.openPopup(&confirmPopup{
 		title: "quit", quit: true, yes: "quit",
-		body: []string{what + " running.", "Quit, and stop them? What they were writing is removed."},
+		body: []string{what + " running.", "Quit, and stop them?" + map[bool]string{true: " What the jobs were writing is removed.", false: ""}[n > 0]},
 		run: func() tea.Cmd {
 			for id, j := range m.jobs {
 				if !j.Ended() {

@@ -37,6 +37,17 @@ func (h *helpPopup) spec(m *Model) popupSpec {
 		}
 		body = append(body, "")
 	}
+	if len(m.set.Actions) > 0 {
+		body = append(body, "yours, in a pane")
+		for _, a := range m.set.Actions {
+			keys := a.Key
+			if keys == "" {
+				keys = "(none)"
+			}
+			body = append(body, fmt.Sprintf("  %-14s %s", keys, a.Name))
+		}
+		body = append(body, "")
+	}
 	body = append(body, "fixed")
 	for _, k := range []string{keymap.Interrupt, keymap.Back} {
 		body = append(body, fmt.Sprintf("  %-14s %s", k, keymap.Fixed[k]))
@@ -53,36 +64,47 @@ type palettePopup struct {
 
 func newPalette() *palettePopup { return &palettePopup{text: newInput("")} }
 
-// paletteActions are the actions the palette offers: those read in a pane
-// and anywhere, but the palette itself and the moves.
-func (m *Model) paletteActions() []keymap.Action {
-	var as []keymap.Action
+// paletteItem is what the palette offers to run.
+type paletteItem struct {
+	help, words, keys string
+	run               func() tea.Cmd
+}
+
+// paletteCommands are what the palette offers: the actions read in a pane
+// and anywhere, but the palette itself and the moves, then the config
+// file's own.
+func (m *Model) paletteCommands() []paletteItem {
+	var cs []paletteItem
 	for _, s := range []keymap.Scope{keymap.ScopePane, keymap.ScopeGlobal} {
 		for _, a := range m.km.Actions(s) {
 			if a != "palette" {
-				as = append(as, a)
+				cs = append(cs, paletteItem{help: m.km.Help(a), words: m.km.Help(a) + " " + string(a),
+					keys: strings.Join(m.km.Keys(a), " "), run: func() tea.Cmd { return m.do(a) }})
 			}
 		}
 	}
-	return as
+	for _, a := range m.set.Actions {
+		cs = append(cs, paletteItem{help: a.Name, words: a.Name, keys: a.Key, run: func() tea.Cmd { return m.runAction(a) }})
+	}
+	return cs
 }
 
 func (p *palettePopup) spec(m *Model) popupSpec {
 	q := strings.ToLower(p.text.String())
 	// Those that hold what is typed as it is come first, then those that
 	// hold its letters in order.
-	var acts []keymap.Action
+	var acts []paletteItem
 	for _, whole := range []bool{true, false} {
-		for _, a := range m.paletteActions() {
-			words := strings.ToLower(m.km.Help(a) + " " + string(a))
+		for _, c := range m.paletteCommands() {
+			words := strings.ToLower(c.words)
 			if strings.Contains(words, q) == whole && inOrder(words, q) {
-				acts = append(acts, a)
+				acts = append(acts, c)
 			}
 		}
 	}
 	items := make([]listItem, len(acts))
-	for i, a := range acts {
-		items[i] = listItem{text: m.km.Help(a), note: strings.Join(m.km.Keys(a), " ")}
+	for i, c := range acts {
+		items[i] = listItem{text: c.help, note: c.keys}
 	}
 	p.sel = max(0, min(p.sel, len(items)-1))
 	return popupSpec{
@@ -93,7 +115,7 @@ func (p *palettePopup) spec(m *Model) popupSpec {
 				return nil
 			}
 			m.closePopup()
-			return m.do(acts[p.sel])
+			return acts[p.sel].run()
 		},
 		acceptWords: "run",
 	}
