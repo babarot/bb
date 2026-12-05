@@ -2,11 +2,12 @@
 
 A two-pane file manager for the terminal: copy and move between two panes with one key, on local disks and on mounted volumes such as SMB shares.
 
-![bb copying two files between the panes, with a preview of a picture](docs/demo.gif)
+![bb copying two files between the panes, with a preview of a picture and a second tab](docs/demo.gif)
 
 bb is at an early stage.
 
 - Two panes, moved in and between with the keys or the mouse; the border between them can be dragged
+- Up to nine tabs in each pane, each a directory with its own cursor and marks
 - Copy, move, trash, delete, rename and make a directory, run as jobs you can list and stop
 - A copy never replaces a file you did not choose to replace
 - Local disks and mounted volumes such as SMB shares, read without stopping the screen

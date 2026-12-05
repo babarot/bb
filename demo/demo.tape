@@ -86,6 +86,19 @@ Sleep 1.2s
 Enter
 Sleep 1.5s
 
+# A tab of its own: a new one, up a directory, back to the first and to
+# the new one again, which is then closed.
+Type "t"
+Sleep 1s
+Backspace
+Sleep 1.5s
+Type "1"
+Sleep 1.2s
+Type "2"
+Sleep 1.2s
+Type "x"
+Sleep 1s
+
 # Every key, one press away.
 Type "?"
 Sleep 3s
