@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestExpand(t *testing.T) {
@@ -88,5 +89,34 @@ func TestTerminal(t *testing.T) {
 	}
 	if err := NewTerminal(dir, []string{"sh", "-c", "exit 2"}).Run(); err == nil || !strings.HasPrefix(err.Error(), "sh:") {
 		t.Errorf("a failure: %v", err)
+	}
+}
+
+// Stopping a command stops what it started in the background too, and a
+// command whose output a program it left holds open still ends.
+func TestStopGroup(t *testing.T) {
+	dir := t.TempDir()
+	mark := filepath.Join(dir, "mark")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error)
+	go func() {
+		_, err := RunIn(ctx, dir, []string{"sh", "-c", `(sleep 1; touch "$0") & wait`, mark})
+		done <- err
+	}()
+	time.Sleep(200 * time.Millisecond)
+	cancel()
+	if err := <-done; err == nil {
+		t.Error("a stopped command did not fail")
+	}
+	time.Sleep(1500 * time.Millisecond)
+	if _, err := os.Stat(mark); err == nil {
+		t.Error("what the command started went on after it was stopped")
+	}
+	start := time.Now()
+	if out, err := RunIn(context.Background(), dir, []string{"sh", "-c", "sleep 30 & echo started"}); err != nil || out != "started" {
+		t.Errorf("left its output open: %q, %v", out, err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("waited %v for the output a background program held", d)
 	}
 }

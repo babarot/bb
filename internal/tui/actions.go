@@ -67,7 +67,9 @@ func (m *Model) runAction(a Action) tea.Cmd {
 		return nil
 	}
 	run := func() tea.Cmd {
-		clear(p.marks)
+		if len(paths) > 0 {
+			clear(p.marks)
+		}
 		return m.execute(a.Name, p.path, args, a.Interactive)
 	}
 	if !a.Confirm {
@@ -102,6 +104,7 @@ func (m *Model) execute(name, dir string, args []string, terminal bool) tea.Cmd 
 	m.log.Info("run", "name", name, logging.KeyDir, dir, "args", args)
 	if terminal {
 		done := func(err error) tea.Msg { return ranMsg{name: name, terminal: true, err: err} }
+		m.lent = true
 		return tea.Sequence(m.hideImages(), tea.Exec(command.NewTerminal(dir, args), done))
 	}
 	if m.cmdCtx == nil {
@@ -119,7 +122,9 @@ func (m *Model) execute(name, dir string, args []string, terminal bool) tea.Cmd 
 // ran takes the end of a command: it says how it went, and reads both
 // panes again, since it may have changed them.
 func (m *Model) ran(msg ranMsg) {
-	if !msg.terminal {
+	if msg.terminal {
+		m.lent = false
+	} else {
 		m.commands--
 	}
 	if msg.err != nil {
@@ -196,13 +201,25 @@ func (m *Model) openApp(p *pane) tea.Cmd {
 	if len(paths) == 0 {
 		return nil
 	}
-	clear(p.marks)
-	cmds := make([]tea.Cmd, len(paths))
-	for i, path := range paths {
-		cmds[i] = m.execute("open "+shown[i], p.path, append(slices.Clone(m.set.Open), path), false)
+	run := func() tea.Cmd {
+		clear(p.marks)
+		cmds := make([]tea.Cmd, len(paths))
+		for i, path := range paths {
+			cmds[i] = m.execute("open "+shown[i], p.path, append(slices.Clone(m.set.Open), path), false)
+		}
+		return tea.Batch(cmds...)
 	}
-	return tea.Batch(cmds...)
+	if len(paths) <= openAtOnce {
+		return run()
+	}
+	m.openPopup(&confirmPopup{title: "open " + items(shown), yes: "open", run: run,
+		body: []string{fmt.Sprintf("Open %s with the default app, each in its own?", items(shown))}})
+	return nil
 }
+
+// openAtOnce is how many files O opens without asking: each may start an
+// app or a window.
+const openAtOnce = 5
 
 // copyPath puts the paths of the targets of p on the clipboard, a line
 // each, through the terminal.

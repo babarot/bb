@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/babarot/bb/internal/model"
 )
@@ -101,9 +103,12 @@ func Run(ctx context.Context, args []string) error {
 func run(ctx context.Context, dir string, args []string) (string, error) {
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = dir
+	ownGroup(cmd)
 	var stdout, stderr tail
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	// ErrWaitDelay is a command that ended well and left a program
+	// holding its output.
+	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		if msg := lastLines(stderr.String(), 3); msg != "" {
 			return "", fmt.Errorf("%s: %w: %s", args[0], err, msg)
 		}
@@ -111,6 +116,19 @@ func run(ctx context.Context, dir string, args []string) (string, error) {
 	}
 	return strings.TrimSpace(lastLines(stdout.String(), 1)), nil
 }
+
+// ownGroup runs cmd in a process group of its own, which stopping it
+// kills whole: a program that started others in the background ("worker &
+// wait") does not leave them changing files after bb stopped it. A program
+// that ends with something still holding its output (a "sleep 100 &") is
+// not waited for past waitDelay.
+func ownGroup(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = waitDelay
+}
+
+const waitDelay = time.Second
 
 // tail keeps the last bytes written to it, so that a program that writes
 // much takes no more memory for it.

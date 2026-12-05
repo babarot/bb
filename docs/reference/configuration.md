@@ -64,7 +64,7 @@ What is written to the log file. --debug and BB_LOG_LEVEL win over it.
 
 ## [[actions]]
 
-Commands of your own, run on the files of the active pane, in its directory, without a shell, so that a name with spaces stays one argument. Each [[actions]] has a name, which the command palette (ctrl+p) runs it by; key, a key that runs it from a pane, which may not be one a pane already reads (free it under [keys] first); run, the program and its arguments; interactive = true to give it the terminal until it ends, as an editor needs; and confirm = true to be asked first. With files marked, an action runs on them, and one that takes {path} or {name}, a single file, is refused.
+Commands of your own, run on the files of the active pane, in its directory, without a shell, so that a name with spaces stays one argument. Each [[actions]] has a name, which the command palette (ctrl+p) runs it by; key, a key that runs it from a pane, which may not be one a pane already reads (free it under [keys] first); run, the program and its arguments; interactive = true to give it the terminal until it ends, as an editor needs; and confirm = true to be asked first. With files marked, an action runs on them, and one that takes {path} or {name}, a single file, is refused. Braces that are not one of these, as awk's {print}, are left as they are.
 
 | Placeholder | Becomes |
 |---|---|

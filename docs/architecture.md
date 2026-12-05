@@ -32,7 +32,7 @@ Standard library packages that reach outside the process:
 | `net` | none |
 | `net/http` | none |
 | `os/exec` | `internal/command` |
-| `syscall` | `internal/fs` |
+| `syscall` | `internal/command`, `internal/fs` |
 <!-- layers:end -->
 
 ## Rules

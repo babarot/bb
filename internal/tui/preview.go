@@ -501,7 +501,7 @@ func (m *Model) syncSlot(slot *imageSlot, s *shown, room image.Point) tea.Cmd {
 		}
 		return tea.Batch(cmds...)
 	}
-	visible := m.pop == nil
+	visible := m.pop == nil && !m.lent
 	switch {
 	case visible && !slot.sent && slot.seq != "":
 		slot.sent = true

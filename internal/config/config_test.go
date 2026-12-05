@@ -252,7 +252,6 @@ interactive = true
 		{"[[actions]]\nrun = [\"ls\"]\n", "c.toml:1:3: an action needs a name"},
 		{"[[actions]]\nname = \"a\"\n", "needs run"},
 		{"[[actions]]\nname = \"a\"\nrun = [\"ls\"]\n[[actions]]\nname = \"a\"\nrun = [\"ls\"]\n", "c.toml:5:8: actions: \"a\" is the name of an earlier action"},
-		{"[[actions]]\nname = \"a\"\nrun = [\"ls\", \"{file}\"]\n", "c.toml:3:14: actions.run: {file} is not a placeholder"},
 		{"[[actions]]\nname = \"a\"\nrun = [\"ls\", \"--x={paths}\"]\n", "must be an argument on its own"},
 		{"[[actions]]\nname = \"a\"\nrun = [\"{path}\"]\n", "the program comes first"},
 	} {

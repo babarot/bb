@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 )
 
 // onto puts the cursor of the active pane on name.
@@ -150,5 +153,54 @@ func TestQuitWithCommand(t *testing.T) {
 	}
 	if msg, ok := cmd().(ranMsg); !ok || msg.err == nil {
 		t.Error("the command was not stopped")
+	}
+}
+
+// The image is taken off the terminal while the editor has it, and sent
+// again after.
+func TestEditHidesImages(t *testing.T) {
+	m, f := loaded(t, func(s *Settings) { s.Editor = []string{"true"} })
+	var sent []string
+	m.gfx = func(seq string) tea.Cmd { sent = append(sent, seq); return nil }
+	m.Update(uv.CellSizeEvent{Width: 10, Height: 20})
+	m.Update(uv.KittyGraphicsEvent{Options: kittyOptions(kittyQueryID), Payload: []byte("OK")})
+	f.files = map[string][]byte{"/home/me/src/bb/photo.heic": pngData(t, 200, 100)}
+	press(m, "v")
+	onto(t, m, "photo.heic")
+	settle(m)
+	if len(sent) != 1 {
+		t.Fatalf("sent %q", short(sent))
+	}
+	_, cmd := m.Update(keyOf("e")) // the editor is not run
+	msgs(cmd)
+	settle(m)
+	if len(sent) != 2 || !strings.Contains(sent[1], "a=d") {
+		t.Fatalf("while the editor has the terminal: %q", short(sent))
+	}
+	m.Update(ranMsg{name: "edit", terminal: true})
+	settle(m)
+	if len(sent) != 3 || sent[2] != sent[0] {
+		t.Errorf("after the editor: %q", short(sent))
+	}
+}
+
+// O asks before opening many files at once; an action that takes no file
+// leaves the marks.
+func TestOpenManyAndMarks(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "out")
+	m, _ := loaded(t, withActions(t.TempDir(), Action{Key: "z", Name: "make", Run: args(out, "{print}")}), func(s *Settings) { s.Open = []string{"true"} })
+	onto(t, m, "docs")
+	press(m, "space", "space", "space", "space", "space", "space")
+	press(m, "z")
+	if got, _ := os.ReadFile(out); string(got) != "{print}\n" || len(m.panes[0].marks) != 6 {
+		t.Errorf("ran with %q, marks %d", got, len(m.panes[0].marks))
+	}
+	press(m, "O")
+	if _, ok := m.pop.(*confirmPopup); !ok || m.commands != 0 {
+		t.Fatalf("opened 6 without asking: %d", m.commands)
+	}
+	press(m, "y")
+	if len(m.panes[0].marks) != 0 {
+		t.Error("the marks stay after opening")
 	}
 }

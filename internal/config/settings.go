@@ -2,7 +2,6 @@ package config
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -185,11 +184,10 @@ var Placeholders = []struct{ Name, Doc string }{
 	{Paths, "the paths of the marked files, or of the file under the cursor, one argument each"},
 }
 
-var placeholder = regexp.MustCompile(`\{[a-z_]+\}`)
-
 // checkActions reports what is wrong with [[actions]]: a missing name or
-// program, a name used twice, a placeholder that is not one, and {paths}
-// inside a longer argument, where it cannot become many arguments.
+// program, a name used twice, a placeholder as the program, and {paths}
+// inside a longer argument, where it cannot become many arguments. Other
+// braces are left as they are, as awk's {print}.
 func checkActions(as []Action) Problems {
 	var ps Problems
 	at := func(i int, key string, index int, format string, args ...any) {
@@ -209,15 +207,10 @@ func checkActions(as []Action) Problems {
 			ps = append(ps, Problem{Key: []string{"actions"}, Element: i + 1, Index: -1, AtKey: true, Message: fmt.Sprintf("actions: %q needs run, the program and its arguments", a.Name)})
 			continue
 		}
-		if placeholder.MatchString(a.Run[0]) {
+		if slices.ContainsFunc(Placeholders, func(p struct{ Name, Doc string }) bool { return strings.Contains(a.Run[0], p.Name) }) {
 			at(i, "run", 0, "actions.run: the program comes first, before the placeholders")
 		}
 		for j, arg := range a.Run {
-			for _, p := range placeholder.FindAllString(arg, -1) {
-				if !slices.ContainsFunc(Placeholders, func(q struct{ Name, Doc string }) bool { return q.Name == p }) {
-					at(i, "run", j, "actions.run: %s is not a placeholder; they are {path}, {name}, {dir}, {other} and {paths}", p)
-				}
-			}
 			if arg != Paths && strings.Contains(arg, Paths) {
 				at(i, "run", j, "actions.run: %s must be an argument on its own, as it becomes one argument for each path", Paths)
 			}
@@ -226,7 +219,7 @@ func checkActions(as []Action) Problems {
 	return ps
 }
 
-const actionsDoc = `Commands of your own, run on the files of the active pane, in its directory, without a shell, so that a name with spaces stays one argument. Each [[actions]] has a name, which the command palette (ctrl+p) runs it by; key, a key that runs it from a pane, which may not be one a pane already reads (free it under [keys] first); run, the program and its arguments; interactive = true to give it the terminal until it ends, as an editor needs; and confirm = true to be asked first. With files marked, an action runs on them, and one that takes {path} or {name}, a single file, is refused.`
+const actionsDoc = `Commands of your own, run on the files of the active pane, in its directory, without a shell, so that a name with spaces stays one argument. Each [[actions]] has a name, which the command palette (ctrl+p) runs it by; key, a key that runs it from a pane, which may not be one a pane already reads (free it under [keys] first); run, the program and its arguments; interactive = true to give it the terminal until it ends, as an editor needs; and confirm = true to be asked first. With files marked, an action runs on them, and one that takes {path} or {name}, a single file, is refused. Braces that are not one of these, as awk's {print}, are left as they are.`
 
 const actionsExample = `[[actions]]
 key = "z"

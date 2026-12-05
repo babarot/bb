@@ -108,8 +108,10 @@ type Model struct {
 	// commands is how many commands bb started run while it goes on;
 	// cmdStop stops them, as bb quits.
 	commands int
-	cmdCtx   context.Context
-	cmdStop  context.CancelFunc
+	// lent says a program has the terminal: images are not sent.
+	lent    bool
+	cmdCtx  context.Context
+	cmdStop context.CancelFunc
 
 	panes  [2]*pane
 	active int
