@@ -210,6 +210,7 @@ func (m *Model) quit() tea.Cmd {
 func (m *Model) jobEvent(j engine.Job) {
 	prev, known := m.jobs[j.ID]
 	m.jobs[j.ID] = j
+	m.measure(j)
 	if !known {
 		m.jobOrder = append(m.jobOrder, j.ID)
 	}
@@ -628,8 +629,8 @@ func (m *Model) drawJobList() []string {
 }
 
 // jobLines are the two lines of a job in the job list, inner cells wide:
-// its kind and what it acts on, then a bar and how far it is, or why it
-// does not go on.
+// its kind and what it acts on, then a bar, how far it is, its speed and
+// the time it has left, or why it does not go on.
 func (m *Model) jobLines(j engine.Job, inner int) []line {
 	var first line
 	first.add(m.st.label, fmt.Sprintf("%-*s ", jobKindWidth, j.Spec.Kind.String()))
@@ -678,13 +679,24 @@ func (m *Model) jobLines(j engine.Job, inner int) []line {
 		return []line{first, second}
 	}
 	done = min(done, 1)
-	stats := fmt.Sprintf("%3d%% %s", int(done*100), amount)
-	barW := max(rest-1-len(stats), 0)
+	pct := fmt.Sprintf("%3d%%", int(done*100))
+	stats := pct + " " + amount
+	if pace := m.paceText(j); pace != "" {
+		stats += "  " + pace
+		if rest-1-ansi.StringWidth(stats) < jobBarMinWidth {
+			stats = pct + "  " + pace // the amount gives way to the bar
+		}
+	}
+	barW := max(rest-1-ansi.StringWidth(stats), 0)
 	m.addBar(&second, done, barW)
 	second.add(m.st.base, " ")
 	second.add(m.st.jobStat, stats)
 	return []line{first, second}
 }
+
+// jobBarMinWidth is the least width of a bar before the amount done is
+// left out to make room for it.
+const jobBarMinWidth = 6
 
 // addBar adds a bar w cells wide, filled to done (0 to 1) in half cells.
 func (m *Model) addBar(l *line, done float64, w int) {

@@ -156,6 +156,8 @@ type Model struct {
 	jobOrder []uint64
 	retried  map[uint64]bool
 	hidden   map[uint64]string
+	// paces are the paces of the jobs not ended, by ID (see pace.go).
+	paces map[uint64]*jobPace
 	// leftSaid are the directories where files left by bb were told of.
 	leftSaid map[string]bool
 
@@ -203,6 +205,7 @@ func New(eng Engine, km keymap.Map, log *slog.Logger, set Settings) *Model {
 	m.st = newStyles(m.palette())
 	m.gfx = func(seq string) tea.Cmd { return tea.Raw(seq) }
 	m.jobs, m.retried, m.hidden, m.leftSaid = map[uint64]engine.Job{}, map[uint64]bool{}, map[uint64]string{}, map[string]bool{}
+	m.paces = map[uint64]*jobPace{}
 	for _, pn := range m.panes {
 		p := pn.tab()
 		p.run = set.Run
@@ -279,6 +282,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.watchLog()
 	case tickMsg:
 		m.due = time.Time{}
+		m.measureAll()
 		return m.tick()
 	case tea.KeyPressMsg:
 		cmd := m.key(msg)
@@ -338,7 +342,7 @@ func (m *Model) event(ev engine.Event) {
 }
 
 // tick asks to be woken when the screen may change by time alone: the
-// status line, or a row that stops standing out.
+// status line, a row that stops standing out, or the pace of a job.
 func (m *Model) tick() tea.Cmd {
 	now := m.now()
 	due := m.line.Due(now)
@@ -347,6 +351,9 @@ func (m *Model) tick() tea.Cmd {
 		if until := p.freshUntil(now); !until.IsZero() && (due.IsZero() || until.Before(due)) {
 			due = until
 		}
+	}
+	if until := m.paceDue(now); !until.IsZero() && (due.IsZero() || until.Before(due)) {
+		due = until
 	}
 	if due.IsZero() || (!m.due.IsZero() && !due.Before(m.due)) {
 		return nil

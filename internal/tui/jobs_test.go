@@ -162,7 +162,7 @@ func TestJobEnd(t *testing.T) {
 	m, f := loaded(t)
 	keys(m, "c")
 	jobEvent(m, engine.Job{ID: 1, Spec: f.started[0], State: engine.JobRunning, Bytes: 50, Total: 200})
-	if s := screen(m); !strings.Contains(s, `│ copy    "docs"`) || !strings.Contains(s, "━  25% 50B/200B │") || len(m.activities()) != 0 {
+	if s := screen(m); !strings.Contains(s, `│ copy    "docs"`) || !strings.Contains(s, "━  25%  -/s · -:-- left │") || len(m.activities()) != 0 {
 		t.Errorf("progress not in the job list:\n%s", screen(m))
 	}
 	jobEvent(m, engine.Job{ID: 1, Spec: f.started[0], State: engine.JobDone,
