@@ -94,7 +94,7 @@ func file(n string, size int64) model.Entry {
 
 // fixture is a directory with an entry of every kind the screen colors.
 func fixture() []model.Entry {
-	return []model.Entry{
+	es := []model.Entry{
 		dir("docs"), dir("src"),
 		{Name: "bin", Kind: model.KindSymlink, Perm: 0o777, ModTime: clock.Add(-48 * time.Hour)},
 		{Name: "build.sh", Kind: model.KindFile, Size: 812, Perm: 0o755, ModTime: clock.Add(-2 * time.Hour)},
@@ -102,6 +102,10 @@ func fixture() []model.Entry {
 		file("README.md", 4_100), file("がぎ.txt", 12),
 		file("red\x1b[31m.txt", 5),
 	}
+	for i := range es {
+		es[i].Inode = uint64(100 + i)
+	}
+	return es
 }
 
 type startOpt func(*Settings)

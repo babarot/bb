@@ -114,8 +114,10 @@ func inOrder(s, q string) bool {
 type renamePopup struct {
 	pane *pane
 	dir  string
-	// from is the name on the disk, shown the shown name it starts with.
+	// from is the name on the disk, shown the shown name it starts with,
+	// inode the file's.
 	from, shown string
+	inode       uint64
 	text        *input
 	// note says why the name cannot be taken, or that the rename runs.
 	note    string
@@ -141,7 +143,7 @@ func (r *renamePopup) spec(m *Model) popupSpec {
 				return nil
 			}
 			r.note, r.failed, r.running = "renaming…", false, true
-			r.pane.renaming(r.from, to)
+			m.renaming(r, true)
 			eng, dir, from := m.eng, r.dir, r.from
 			return func() tea.Msg {
 				return renamedMsg{popup: r, err: eng.Rename(dir, from, to), to: to}
@@ -165,7 +167,7 @@ func (m *Model) renamed(msg renamedMsg) {
 	r.running = false
 	open := m.pop == popup(r)
 	if msg.err != nil {
-		r.pane.renaming(msg.to, r.from)
+		m.renaming(r, false)
 		why := renameError(msg.err)
 		if open {
 			r.note, r.failed = why, true
@@ -206,5 +208,23 @@ func (m *Model) rename(p *pane) {
 		m.line.Refuse(m.now(), "rename takes one file: unmark the files first")
 		return
 	}
-	m.openPopup(&renamePopup{pane: p, dir: p.path, from: r.Name, shown: r.disp, text: newInput(r.disp)})
+	m.openPopup(&renamePopup{pane: p, dir: p.path, from: r.Name, shown: r.disp, inode: r.Inode, text: newInput(r.disp)})
+}
+
+// renaming tells the panes that show r's directory that its file is being
+// renamed, or no more, so that a cursor on it goes with it.
+func (m *Model) renaming(r *renamePopup, on bool) {
+	if r.inode == 0 {
+		return
+	}
+	for _, p := range m.panes {
+		if p.path != r.dir {
+			continue
+		}
+		if on {
+			p.renaming[r.inode] = true
+		} else {
+			delete(p.renaming, r.inode)
+		}
+	}
 }

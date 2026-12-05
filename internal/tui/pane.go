@@ -56,10 +56,16 @@ type pane struct {
 	// to if the open fails; "" when there is none to go back to.
 	back string
 	from string
+	// renaming are the inodes of files being renamed in this directory:
+	// when the cursor's name goes, a row with its inode is the same file
+	// under its new name, and the cursor goes with it. Only while a rename
+	// is on its way: an inode freed and used again by a new file is not
+	// the file the cursor was on.
+	renaming map[uint64]bool
 }
 
 func newPane(v engine.View) *pane {
-	return &pane{view: v, marks: map[string]bool{}}
+	return &pane{view: v, marks: map[string]bool{}, renaming: map[uint64]bool{}}
 }
 
 // rows are the rows shown, the gone one among them.
@@ -114,6 +120,7 @@ func (p *pane) open(eng Engine, dir, back, from string) {
 	p.list, p.gone = nil, nil
 	p.cursor, p.cursorName, p.touched, p.top = 0, "", false, 0
 	p.marks = map[string]bool{}
+	p.renaming = map[uint64]bool{}
 	p.back, p.from = back, from
 }
 
@@ -200,6 +207,13 @@ func (p *pane) follow(prev []row) {
 	if !found {
 		return
 	}
+	if last.Inode != 0 && p.renaming[last.Inode] {
+		if i := slices.IndexFunc(p.list, func(r row) bool { return r.Inode == last.Inode }); i >= 0 {
+			delete(p.renaming, last.Inode)
+			p.cursor, p.cursorName = i, p.list[i].Name
+			return
+		}
+	}
 	last.gone = true
 	p.gone = &last
 	p.goneAt = min(p.cursor, len(p.list))
@@ -254,15 +268,5 @@ func (p *pane) scrollInto(room int) {
 	p.top = min(p.top, p.cursor)
 	if p.cursor >= p.top+room {
 		p.top = p.cursor - room + 1
-	}
-}
-
-// renaming moves the cursor's name from from to to, so that the cursor
-// goes with a file renamed under it when the directory is read again, and
-// back if the rename fails.
-func (p *pane) renaming(from, to string) {
-	if p.cursorName == from {
-		p.cursorName = to
-		p.touched = true
 	}
 }

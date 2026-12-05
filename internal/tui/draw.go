@@ -79,7 +79,9 @@ func (m *Model) frame() (string, *tea.Cursor) {
 		cur = m.box.cursor
 	}
 	m.comp = lipgloss.NewCompositor(layers...)
-	return m.comp.Render(), cur
+	// A canvas the size of the screen: what would reach past it, such as a
+	// popup on a tiny terminal, is cut there.
+	return lipgloss.NewCanvas(m.width, m.height).Compose(m.comp).Render(), cur
 }
 
 // The layers of the screen, by ID.

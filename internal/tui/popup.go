@@ -272,6 +272,11 @@ func (m *Model) drawPopup() popupBox {
 			m.popTop = max((m.height-h)/2, 0)
 		}
 	}
+	// What it shows can grow after it is placed: it moves up then, never
+	// past the bottom of the screen.
+	if m.popTop+h > m.height {
+		m.popTop = max(m.height-h, 0)
+	}
 	box.lines, box.width = lines, w
 	box.x, box.y = max((m.width-w)/2, 0), m.popTop
 	if box.cursor != nil {

@@ -418,3 +418,104 @@ func TestPopupGolden(t *testing.T) {
 }
 
 func keymap0() keymap.Map { return keymap.Default() }
+
+// renamedFixture is the fixture after build.sh is renamed to name.
+func renamedFixture(name string) []model.Entry {
+	es := fixture()
+	es[3].Name = name
+	return es
+}
+
+// A listing that comes while a rename is on its way, older or newer than
+// the rename, leaves the cursor on the file; both panes on the directory
+// follow it, under the spelling the volume gives.
+func TestRenameWithListingsBetween(t *testing.T) {
+	m, f := loaded(t)
+	press(m, "j", "j", "j", "tab", "j", "j", "j", "tab") // build.sh in both
+	press(m, "r", "ctrl+w", "z", "z", "z")
+	r, _ := m.pop.(*renamePopup)
+	cmd := r.spec(m).accept() // the rename is asked for, not done yet
+	result(m, f, leftView, fixture()...)
+	if got := cursorName(m, 0); got != "build.sh" {
+		t.Fatalf("after an old listing: %q", got)
+	}
+	result(m, f, leftView, renamedFixture("zzz")...)
+	result(m, f, rightView, renamedFixture("zzz")...)
+	run(m, cmd)
+	for i := range 2 {
+		if r, _ := m.panes[i].current(); r.Name != "zzz" || r.gone {
+			t.Errorf("pane %d: the cursor is on %+v", i, r)
+		}
+	}
+}
+
+// A rename that fails leaves the cursor on the file it was on, whatever
+// came between.
+func TestFailedRenameKeepsTheCursor(t *testing.T) {
+	m, f := loaded(t)
+	press(m, "j", "j", "j", "r", "ctrl+w")
+	for _, k := range []string{"R", "E", "A", "D", "M", "E", ".", "m", "d"} {
+		press(m, k)
+	}
+	f.renameErr = policy.ErrExists
+	r, _ := m.pop.(*renamePopup)
+	cmd := r.spec(m).accept()
+	result(m, f, leftView, fixture()...)
+	run(m, cmd)
+	if got := cursorName(m, 0); got != "build.sh" {
+		t.Errorf("the cursor is on %q", got)
+	}
+	// A file going later is gone, not followed: the rename is over.
+	press(m, "esc", "esc")
+	result(m, f, leftView, renamedFixture("other")...)
+	if r, _ := m.panes[0].current(); !r.gone {
+		t.Errorf("after the failed rename, a file that goes is followed: %+v", r)
+	}
+}
+
+// A popup that grows after a resize stays on the screen.
+func TestPopupGrowsAfterAResize(t *testing.T) {
+	m, _ := loaded(t)
+	press(m, "ctrl+p", "r", "e", "n", "a", "m", "e")
+	m.render()
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
+	m.render()
+	press(m, "esc")
+	lines := strings.Split(m.render(), "\n")
+	if len(lines) != 24 {
+		t.Fatalf("%d lines", len(lines))
+	}
+	if !strings.Contains(ansi.Strip(lines[m.box.y+len(m.box.lines)-1]), "╯") || m.box.y+len(m.box.lines) > 24 {
+		t.Errorf("the popup ends on row %d", m.box.y+len(m.box.lines))
+	}
+}
+
+// The text box's cursor stands after the text when what scrolls out of
+// the box holds characters made of many code points.
+func TestCursorAfterClusters(t *testing.T) {
+	for _, s := range []string{"👨‍👩‍👧", "🇯🇵", "❤️", "か\u3099", "漢"} {
+		in := newInput(strings.Repeat(s, 15))
+		shown, at := in.view(20)
+		if at != ansi.StringWidth(shown) || at >= 20 {
+			t.Errorf("%q: cursor at %d, the text is %d cells: %q", s, at, ansi.StringWidth(shown), shown)
+		}
+	}
+}
+
+// Every line is as wide as the terminal with a popup open on a tiny one.
+func TestTinyPopups(t *testing.T) {
+	for _, size := range [][2]int{{7, 6}, {5, 5}, {30, 3}, {30, 2}, {30, 1}, {1, 1}} {
+		m, _ := loaded(t)
+		m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		press(m, "ctrl+p")
+		lines := strings.Split(m.render(), "\n")
+		if len(lines) != size[1] {
+			t.Errorf("%v: %d lines", size, len(lines))
+		}
+		for i, l := range lines {
+			if w := lipgloss.Width(l); w != size[0] {
+				t.Errorf("%v: line %d is %d cells", size, i, w)
+			}
+		}
+	}
+}

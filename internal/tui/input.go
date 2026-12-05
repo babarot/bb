@@ -103,14 +103,14 @@ func (in *input) view(w int) (string, int) {
 	if w <= 0 {
 		return "", 0
 	}
-	before := ansi.StringWidth(string(in.text[:in.at]))
-	// Keep the cursor's cell inside: drop runes from the start until it
-	// fits.
-	start := 0
-	for before >= w && start < in.at {
-		before -= ansi.StringWidth(string(in.text[start]))
-		start++
+	head, tail := string(in.text[:in.at]), string(in.text[in.at:])
+	// Keep the cursor's cell inside: drop whole characters from the start
+	// until what is before it fits, measuring as the terminal does.
+	for cut := ansi.StringWidth(head) - w + 1; ansi.StringWidth(head) >= w; cut++ {
+		// A wide character on the edge of the cut is kept whole, which
+		// can leave it a cell short: cut one more then.
+		head = ansi.TruncateLeft(string(in.text[:in.at]), cut, "")
 	}
-	s := ansi.Truncate(string(in.text[start:]), w, "")
-	return s, before
+	before := ansi.StringWidth(head)
+	return ansi.Truncate(head+tail, w, ""), before
 }
