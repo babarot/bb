@@ -18,10 +18,13 @@ const (
 )
 
 // scroller is something that scrolls and has a scrollbar: a list of room
-// rows showing total rows from first, which set moves.
+// rows showing total rows from first, which set moves. step is the rows
+// an arrow of the scrollbar moves it by, one when unset: a list whose
+// items take more rows moves by an item.
 type scroller struct {
 	first, room, total int
 	set                func(first int)
+	step               int
 }
 
 // lastClick is the last click on a row, for a double click.
@@ -185,11 +188,12 @@ func (m *Model) scrollbarClick(s scroller, r, y int) {
 	if s.total <= s.room || s.room < 3 {
 		return
 	}
+	step := max(s.step, 1)
 	switch r {
 	case 0:
-		s.set(s.first - 1)
+		s.set(s.first - step)
 	case s.room - 1:
-		s.set(s.first + 1)
+		s.set(s.first + step)
 	default:
 		length := s.room - 2
 		span := max(length-1, 1)
@@ -210,6 +214,15 @@ func (m *Model) wheel(x, y, d int) {
 		if id == layerPopup {
 			sp := m.pop.spec(m)
 			if s := m.popupScroller(sp); s.set != nil {
+				// In a list whose items take more rows, the wheel moves by
+				// whole items: its rows, rounded up to items.
+				if step := max(s.step, 1); step > 1 {
+					n := (max(d, -d) + step - 1) / step * step
+					if d < 0 {
+						n = -n
+					}
+					d = n
+				}
 				s.set(s.first + d)
 				// A list that cannot scroll moves its choice a row, as a
 				// pane does; a body to read has no choice to move.
@@ -261,14 +274,8 @@ func (m *Model) popupScroller(sp popupSpec) scroller {
 		l := sp.list
 		per := l.per()
 		shown := rows / per
-		return scroller{first: *l.top * per, room: rows, total: len(l.items) * per, set: func(first int) {
-			// A move down by less than an item, as the arrow's row, is
-			// a move by an item: cut, it would not move at all.
-			top := first / per
-			if first > *l.top*per && first%per != 0 {
-				top++
-			}
-			*l.top = max(0, min(top, len(l.items)-shown))
+		return scroller{first: *l.top * per, room: rows, total: len(l.items) * per, step: per, set: func(first int) {
+			*l.top = max(0, min(first/per, len(l.items)-shown))
 			*l.sel = max(*l.top, min(*l.sel, *l.top+shown-1))
 		}}
 	}

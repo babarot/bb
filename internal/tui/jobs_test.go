@@ -524,3 +524,30 @@ func TestOldRunningJobIsShown(t *testing.T) {
 		t.Errorf("the click did not choose the running job")
 	}
 }
+
+// Dragging the thumb of the list of jobs to a row keeps it at one place,
+// whatever it showed before.
+func TestJobsPopupDragIsSteady(t *testing.T) {
+	m, _ := start(t, keymap.Default(), 100, 30)
+	for i := range 20 {
+		id := uint64(i + 1)
+		jobEvent(m, engine.Job{ID: id, Spec: engine.JobSpec{Kind: engine.JobCopy, Sources: []string{fmt.Sprintf("/a/file-%02d", id)}, Dest: "/b"}, State: engine.JobDone})
+	}
+	keys(m, "J")
+	m.render()
+	p, ok := m.pop.(*jobsPopup)
+	if !ok {
+		t.Fatal("no list of jobs")
+	}
+	s := m.popupScroller(m.pop.spec(m))
+	for first := range s.total {
+		s.set(first)
+		once := p.top
+		s = m.popupScroller(m.pop.spec(m))
+		s.set(first)
+		if p.top != once {
+			t.Errorf("row %d: job %d, then %d", first, once, p.top)
+		}
+		s = m.popupScroller(m.pop.spec(m))
+	}
+}
