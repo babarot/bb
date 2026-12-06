@@ -62,6 +62,11 @@ func (f FS) Volume(string) (model.Volume, error) {
 	return model.Volume{FSType: "apfs", MountPoint: "/"}, nil
 }
 
+// Mounts is the one made-up volume the home directory is on.
+func (f FS) Mounts() ([]model.Volume, error) {
+	return []model.Volume{{FSType: "apfs", MountPoint: "/", Disk: "disk1", Size: 494 << 30, Free: 245 << 30}}, nil
+}
+
 func (f FS) Watch(path string, entries int) (<-chan struct{}, func(), error) {
 	return f.disk.Watch(f.real(path), entries)
 }

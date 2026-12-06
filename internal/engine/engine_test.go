@@ -116,6 +116,10 @@ func (f *fakeFS) ReadDir(ctx context.Context, path string) ([]model.Entry, error
 	return slices.Clone(es), nil
 }
 
+func (f *fakeFS) Mounts() ([]model.Volume, error) {
+	return []model.Volume{{MountPoint: "/", FSType: "apfs"}}, nil
+}
+
 func (f *fakeFS) Volume(path string) (model.Volume, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

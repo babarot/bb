@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/babarot/bb/internal/model"
@@ -103,4 +104,19 @@ func under(path, mount string) bool {
 		return true
 	}
 	return strings.HasPrefix(path, mount+"/")
+}
+
+// wholeDisk matches the name of a disk at the start of a device's name, its
+// partition or volume number left out: disk3 of disk3s1s1 on macOS, and on
+// Linux nvme0n1 of nvme0n1p2, mmcblk0 of mmcblk0p1, sda of sda1.
+var wholeDisk = regexp.MustCompile(`^(disk[0-9]+|nvme[0-9]+n[0-9]+|mmcblk[0-9]+|[hsv]d[a-z]+|xvd[a-z]+)`)
+
+// diskOf is the disk a volume mounted from dev is on, or "" when dev is not
+// a disk of this machine (a share, a pseudo file system).
+func diskOf(dev string) string {
+	name, ok := strings.CutPrefix(dev, "/dev/")
+	if !ok {
+		return ""
+	}
+	return wholeDisk.FindString(name)
 }

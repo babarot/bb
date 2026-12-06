@@ -97,3 +97,52 @@ func TestVolumeOfLinks(t *testing.T) {
 		t.Error("a loop of links resolved")
 	}
 }
+
+// A volume's disk is the disk of what is mounted, its partition left out;
+// what is not a disk of this machine has none.
+func TestDiskOf(t *testing.T) {
+	for dev, want := range map[string]string{
+		"/dev/disk3s1s1": "disk3", "/dev/disk12s2": "disk12", "/dev/sda2": "sda", "/dev/nvme0n1p2": "nvme0n1",
+		"/dev/mmcblk0p1": "mmcblk0", "/dev/vdb": "vdb", "//me@nas/share": "", "proc": "", "/dev/mapper/vg-root": "",
+		"map auto_home": "",
+	} {
+		if got := diskOf(dev); got != want {
+			t.Errorf("diskOf(%q) = %q; want %q", dev, got, want)
+		}
+	}
+	mounts, _ := mountsIn(strings.NewReader(mountinfo))
+	for _, m := range mounts {
+		want := map[string]string{"/": "sda", "/mnt/nas/inner": "sdb", "/media/usb": "sdc"}[m.MountPoint]
+		if m.Disk != want {
+			t.Errorf("%s: disk %q; want %q", m.MountPoint, m.Disk, want)
+		}
+	}
+}
+
+// On Linux the list shows /, what is mounted for a person, and network
+// volumes outside the system's directories.
+func TestHiddenMount(t *testing.T) {
+	tests := []struct {
+		mount   string
+		network bool
+		hidden  bool
+	}{
+		{"/", false, false},
+		{"/media/usb", false, false},
+		{"/run/media/me/SD", false, false},
+		{"/mnt/nas", true, false},
+		{"/home/me/remote box", true, false},
+		{"/home/me/.cache/doc", true, true},
+		{"/srv/nfs", true, false},
+		{"/run/user/1000/gvfs", true, true},
+		{"/proc", false, true},
+		{"/boot/efi", false, true},
+		{"/home", false, true},
+		{"/snap/core/1", false, true},
+	}
+	for _, tt := range tests {
+		if got := hiddenMount(tt.mount, tt.network, "/home/me"); got != tt.hidden {
+			t.Errorf("hiddenMount(%q) = %v; want %v", tt.mount, got, tt.hidden)
+		}
+	}
+}

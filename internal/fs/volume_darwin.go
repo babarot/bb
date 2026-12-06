@@ -23,6 +23,23 @@ func (Disk) Volume(path string) (model.Volume, error) {
 }
 
 func mounts() ([]model.Volume, error) {
+	vs, err := mountTable()
+	if err != nil {
+		return nil, err
+	}
+	return withDataAliases(vs), nil
+}
+
+// Mounts are the volumes mounted, from the mount table alone, as Volume
+// reads it: no mount is asked, so one that does not answer is listed with
+// the size it had when the system last knew it. A volume Finder does not
+// show (MNT_DONTBROWSE) is Hidden.
+func (Disk) Mounts() ([]model.Volume, error) {
+	return mountTable()
+}
+
+// mountTable is every mount getfsstat knows, each once.
+func mountTable() ([]model.Volume, error) {
 	var buf []unix.Statfs_t
 	for {
 		n, err := unix.Getfsstat(nil, unix.MNT_NOWAIT)
@@ -46,9 +63,13 @@ func mounts() ([]model.Volume, error) {
 			Network:    st.Flags&unix.MNT_LOCAL == 0,
 			FSType:     unix.ByteSliceToString(st.Fstypename[:]),
 			MountPoint: unix.ByteSliceToString(st.Mntonname[:]),
+			Size:       st.Blocks * uint64(st.Bsize),
+			Free:       st.Bavail * uint64(st.Bsize),
+			Disk:       diskOf(unix.ByteSliceToString(st.Mntfromname[:])),
+			Hidden:     st.Flags&unix.MNT_DONTBROWSE != 0,
 		})
 	}
-	return withDataAliases(vs), nil
+	return vs, nil
 }
 
 // dataVolume is where macOS mounts the data volume; the folders of / that

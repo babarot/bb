@@ -45,6 +45,9 @@ type FS interface {
 	ReadDir(ctx context.Context, path string) ([]model.Entry, error)
 	// Volume says what path is on.
 	Volume(path string) (model.Volume, error)
+	// Mounts are the volumes mounted, from the mount table alone: no
+	// mount is asked, so it returns at once even when one does not answer.
+	Mounts() ([]model.Volume, error)
 	// Watch tells on changes of every change in the directory at path,
 	// which has entries entries, until stop is called. An error means the
 	// directory is read again at an interval instead.
@@ -97,6 +100,12 @@ func (e *Engine) Peek(ctx context.Context, path string, n int) ([]byte, error) {
 // command.
 func (e *Engine) List(ctx context.Context, path string) ([]model.Entry, error) {
 	return e.fs.ReadDir(ctx, path)
+}
+
+// Mounts are the volumes mounted, for the list of volumes. It asks no
+// mount, but reads the mount table: the screen calls it from a command.
+func (e *Engine) Mounts() ([]model.Volume, error) {
+	return e.fs.Mounts()
 }
 
 // View is a place on screen that shows a directory, numbered by the

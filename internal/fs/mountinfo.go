@@ -18,28 +18,59 @@ func mountsIn(mountinfo io.Reader) ([]model.Volume, error) {
 	sc := bufio.NewScanner(mountinfo)
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
 	for sc.Scan() {
-		mount, fstype, ok := parseMountLine(sc.Text())
+		mount, fstype, source, ok := parseMountLine(sc.Text())
 		if !ok {
 			continue
 		}
-		mounts = append(mounts, model.Volume{MountPoint: mount, FSType: fstype, Network: networkTypes[fstype] || strings.HasPrefix(fstype, "fuse.")})
+		mounts = append(mounts, model.Volume{
+			MountPoint: mount, FSType: fstype, Disk: diskOf(source),
+			Network: networkTypes[fstype] || strings.HasPrefix(fstype, "fuse."),
+		})
 	}
 	return mounts, sc.Err()
 }
 
 // parseMountLine reads a line of mountinfo: the fifth field is the mount
-// point, and the field after the lone "-" the file system type.
-func parseMountLine(line string) (mount, fstype string, ok bool) {
+// point, and the fields after the lone "-" the file system type and what
+// is mounted.
+func parseMountLine(line string) (mount, fstype, source string, ok bool) {
 	fields := strings.Fields(line)
 	if len(fields) < 5 {
-		return "", "", false
+		return "", "", "", false
 	}
 	for i := 5; i < len(fields)-1; i++ {
 		if fields[i] == "-" {
-			return unescapeMount(fields[4]), fields[i+1], true
+			if i+2 < len(fields) {
+				source = unescapeMount(fields[i+2])
+			}
+			return unescapeMount(fields[4]), fields[i+1], source, true
 		}
 	}
-	return "", "", false
+	return "", "", "", false
+}
+
+// hiddenMount says whether a mount is kept out of the list of volumes on
+// Linux, which has no mark for it as macOS has: shown are /, what is
+// mounted for a person under /media, /run/media, /mnt or their home (not
+// under a dot directory), and network volumes outside the system's own
+// directories; hidden are the rest, the pseudo file systems among them.
+func hiddenMount(mount string, network bool, home string) bool {
+	switch {
+	case mount == "/":
+		return false
+	case under(mount, "/media"), under(mount, "/run/media"), under(mount, "/mnt"):
+		return false
+	case home != "" && home != "/" && under(mount, home):
+		return strings.Contains(strings.TrimPrefix(mount, home), "/.")
+	case network:
+		for _, sys := range []string{"/proc", "/sys", "/dev", "/run", "/boot", "/snap", "/var", "/tmp"} {
+			if under(mount, sys) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
 }
 
 // unescapeMount undoes the octal escapes mountinfo writes for a space, a

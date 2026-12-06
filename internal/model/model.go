@@ -58,13 +58,27 @@ type Volume struct {
 	// announced.
 	Network bool
 	// FSType is the file system's name, as the system writes it: apfs,
-	// smbfs, ext4, cifs. It is for the log.
+	// smbfs, ext4, cifs. It is for the log and the list of volumes.
 	FSType string
 	// MountPoint is where the volume is mounted.
 	MountPoint string
 	// ReadOnly is true for what nothing is written to, as the inside of
 	// an archive.
 	ReadOnly bool
+
+	// What the list of volumes shows, as the mount table holds it; a
+	// volume looked up for a path leaves them unset.
+	//
+	// Size and Free are the volume's bytes, all and free to use; 0 when
+	// not known.
+	Size, Free uint64
+	// Disk names the disk the volume is on, as the system calls it
+	// (disk3, nvme0n1); "" when it is not a disk of this machine.
+	Disk string
+	// Hidden is true for a volume the system keeps out of the places a
+	// person goes to, as Finder does: the system's own volumes, and
+	// those that are not file systems of files.
+	Hidden bool
 }
 
 // Listing is a directory as it was read. It is not changed once it is
