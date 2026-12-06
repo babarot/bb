@@ -631,8 +631,9 @@ func (m *Model) jobListFits() bool {
 
 // drawJobList is the list of the jobs running, floating at the bottom
 // right of the panes: it takes no key, so its frame is not in the accent
-// color. None is drawn when no job runs. Each job takes two lines: its
-// kind and what it acts on, then its progress.
+// color; a click opens the list of jobs on the job clicked. None is drawn
+// when no job runs. Each job takes two lines: its kind and what it acts
+// on, then its progress. It keeps in jobRows the job of each of its rows.
 func (m *Model) drawJobList() []string {
 	if !m.jobListFits() {
 		return nil
@@ -640,30 +641,42 @@ func (m *Model) drawJobList() []string {
 	width := m.jobListWidth()
 	inner := width - 4
 	var jobs [][]line
+	var ids []uint64
 	for _, id := range m.jobOrder {
 		if j := m.jobs[id]; !j.Ended() {
 			jobs = append(jobs, m.jobLines(j, inner))
+			ids = append(ids, id)
 		}
 	}
 	if len(jobs) == 0 {
 		return nil
 	}
+	key := ""
+	if keys := m.km.Keys("jobs"); len(keys) > 0 {
+		key = keys[0]
+	}
 	// It leaves a line above it and one below, inside the body; when the
 	// jobs do not fit, the last line says how many more there are.
 	room := m.bodyHeight() - 4
 	var rows []line
-	if len(jobs)*2 <= room {
-		for _, j := range jobs {
-			rows = append(rows, j...)
+	m.jobRows = []uint64{0} // the top of the frame
+	n := len(jobs)
+	if n*2 > room {
+		n = (room - 1) / 2
+	}
+	for i, j := range jobs[:n] {
+		rows = append(rows, j...)
+		m.jobRows = append(m.jobRows, ids[i], ids[i])
+	}
+	if n < len(jobs) {
+		more := fmt.Sprintf("and %d more", len(jobs)-n)
+		if key != "" {
+			more += ", " + key
 		}
-	} else {
-		n := (room - 1) / 2
-		for _, j := range jobs[:n] {
-			rows = append(rows, j...)
-		}
-		var more line
-		more.add(m.st.dim, fmt.Sprintf("and %d more, J", len(jobs)-n))
-		rows = append(rows, more)
+		var l line
+		l.add(m.st.dim, more)
+		rows = append(rows, l)
+		m.jobRows = append(m.jobRows, 0)
 	}
 	var out []string
 	var top line
@@ -678,9 +691,34 @@ func (m *Model) drawJobList() []string {
 		l.add(m.st.border, " │")
 		out = append(out, l.fill(m.st.base, width))
 	}
+	// The bottom of the frame says the key that opens the list of jobs,
+	// where they are stopped and answered: this list takes no key.
 	var bottom line
-	bottom.add(m.st.border, "╰"+strings.Repeat("─", width-2)+"╯")
+	words := " stop · answer "
+	if key == "" || ansi.StringWidth(key+words)+4 > width {
+		bottom.add(m.st.border, "╰"+strings.Repeat("─", width-2)+"╯")
+	} else {
+		bottom.add(m.st.border, "╰"+strings.Repeat("─", width-3-ansi.StringWidth(" "+key+words)))
+		bottom.add(m.st.jobStat, " "+key)
+		bottom.add(m.st.label, words)
+		bottom.add(m.st.border, "─╯")
+	}
+	m.jobRows = append(m.jobRows, 0)
 	return append(out, bottom.fill(m.st.base, width))
+}
+
+// jobListClick opens the list of jobs on the job at row y of the job list,
+// or on the latest job when y is on its frame.
+func (m *Model) jobListClick(y int) {
+	p := &jobsPopup{}
+	if y >= 0 && y < len(m.jobRows) && m.jobRows[y] != 0 {
+		for i, j := range m.shownJobs() {
+			if j.ID == m.jobRows[y] {
+				p.sel = i
+			}
+		}
+	}
+	m.openPopup(p)
 }
 
 // jobLines are the two lines of a job in the job list, inner cells wide:

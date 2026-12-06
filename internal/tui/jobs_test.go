@@ -12,6 +12,7 @@ import (
 
 	"github.com/babarot/bb/internal/engine"
 	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/bb/internal/tui/keymap"
 )
 
 // key gives m each key through Update, as the program does: a question
@@ -376,5 +377,42 @@ func TestJobStopping(t *testing.T) {
 	keys(m, "x")
 	if f.answers[2] != engine.StopJob || !strings.Contains(strings.Join(m.drawJobList(), "\n"), "stopping…") {
 		t.Errorf("stopped from its question: %v\n%s", f.answers, strings.Join(m.drawJobList(), "\n"))
+	}
+}
+
+// The bottom of the job list says the key that opens the list of jobs, as
+// it is bound; a click on a job opens the list of jobs on it.
+func TestJobListHintAndClick(t *testing.T) {
+	spec := func(src string) engine.JobSpec {
+		return engine.JobSpec{Kind: engine.JobCopy, Sources: []string{"/a/" + src}, Dest: "/b"}
+	}
+	km, problems := keymap.Apply(keymap.Default(), map[string][]string{"jobs": {"ctrl+j"}})
+	if len(problems) != 0 {
+		t.Fatal(problems)
+	}
+	for _, c := range []struct {
+		km   keymap.Map
+		want string
+	}{{keymap.Default(), "─ J stop · answer ─╯"}, {km, "─ ctrl+j stop · answer ─╯"}} {
+		m, _ := start(t, c.km, 100, 24)
+		jobEvent(m, engine.Job{ID: 1, Spec: spec("one"), State: engine.JobRunning, Bytes: 1, Total: 4})
+		jobEvent(m, engine.Job{ID: 2, Spec: spec("two"), State: engine.JobRunning, Bytes: 1, Total: 4})
+		jl := m.drawJobList()
+		if got := ansi.Strip(jl[len(jl)-1]); !strings.HasSuffix(got, c.want) {
+			t.Errorf("the bottom: %q, want %q", got, c.want)
+		}
+	}
+
+	m, _ := loaded(t)
+	jobEvent(m, engine.Job{ID: 1, Spec: spec("one"), State: engine.JobRunning, Bytes: 1, Total: 4})
+	jobEvent(m, engine.Job{ID: 2, Spec: spec("two"), State: engine.JobRunning, Bytes: 1, Total: 4})
+	x, y := find(t, m, `"one"`)
+	click(m, x, y+1) // its second line
+	p, ok := m.pop.(*jobsPopup)
+	if !ok {
+		t.Fatalf("a click did not open the list of jobs:\n%s", screen(m))
+	}
+	if js := m.shownJobs(); js[p.sel].ID != 1 {
+		t.Errorf("the list of jobs is on job %d", js[p.sel].ID)
 	}
 }

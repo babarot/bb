@@ -160,6 +160,9 @@ type Model struct {
 	// stopping the jobs asked to stop that have not ended yet.
 	paces    map[uint64]*jobPace
 	stopping map[uint64]bool
+	// jobRows are the jobs of the rows of the job list as last drawn, 0
+	// for a row of none.
+	jobRows []uint64
 	// leftSaid are the directories where files left by bb were told of.
 	leftSaid map[string]bool
 

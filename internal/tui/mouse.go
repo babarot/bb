@@ -115,6 +115,10 @@ func (m *Model) click(x, y int) tea.Cmd {
 		m.headerClick(x)
 		return nil
 	}
+	if id == layerJobs {
+		m.jobListClick(ly)
+		return nil
+	}
 	for i, pid := range layerPanes {
 		if id == pid {
 			return m.paneClick(i, lx, ly)
