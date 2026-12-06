@@ -6,9 +6,9 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/babarot/bb/internal/engine"
-	"github.com/babarot/bb/internal/model"
-	"github.com/babarot/bb/internal/tui/keymap"
+	"github.com/babarot/tfx/internal/engine"
+	"github.com/babarot/tfx/internal/model"
+	"github.com/babarot/tfx/internal/tui/keymap"
 )
 
 // Names sent first show a still mark for sizes and times, and the cursor
@@ -46,8 +46,8 @@ func TestPartialThenFailure(t *testing.T) {
 	m, f := loaded(t)
 	press(m, "enter") // docs
 	partial(m, f, leftView, file("a.txt", 1))
-	failure(m, f, leftView, &fs.PathError{Op: "lstat", Path: "/home/me/src/bb/docs/a.txt", Err: syscall.EIO})
-	if f.last(leftView) != "/home/me/src/bb" {
+	failure(m, f, leftView, &fs.PathError{Op: "lstat", Path: "/home/me/src/tfx/docs/a.txt", Err: syscall.EIO})
+	if f.last(leftView) != "/home/me/src/tfx" {
 		t.Errorf("did not go back: %q", f.last(leftView))
 	}
 }
@@ -58,7 +58,7 @@ func TestViewerSizeLater(t *testing.T) {
 	m, f := loaded(t)
 	press(m, "enter") // docs
 	big := strings.Repeat("x\n", viewerHead)
-	f.files = map[string][]byte{"/home/me/src/bb/docs/big.txt": []byte(big)}
+	f.files = map[string][]byte{"/home/me/src/tfx/docs/big.txt": []byte(big)}
 	partial(m, f, leftView, file("big.txt", int64(len(big))))
 	press(m, "enter")
 	settle(m)
@@ -75,7 +75,7 @@ func TestViewerSizeLater(t *testing.T) {
 // A read of the viewer's file that ends after a later one is not shown.
 func TestViewerLateRead(t *testing.T) {
 	m, f := loaded(t)
-	f.files = map[string][]byte{"/home/me/src/bb/README.md": []byte("new")}
+	f.files = map[string][]byte{"/home/me/src/tfx/README.md": []byte("new")}
 	onto(t, m, "README.md")
 	press(m, "enter")
 	settle(m)

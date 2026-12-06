@@ -10,13 +10,13 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/babarot/bb/internal/command"
-	"github.com/babarot/bb/internal/engine"
-	"github.com/babarot/bb/internal/logging"
-	"github.com/babarot/bb/internal/model"
-	"github.com/babarot/bb/internal/name"
-	"github.com/babarot/bb/internal/preview"
-	"github.com/babarot/bb/internal/tui/keymap"
+	"github.com/babarot/tfx/internal/command"
+	"github.com/babarot/tfx/internal/engine"
+	"github.com/babarot/tfx/internal/logging"
+	"github.com/babarot/tfx/internal/model"
+	"github.com/babarot/tfx/internal/name"
+	"github.com/babarot/tfx/internal/preview"
+	"github.com/babarot/tfx/internal/tui/keymap"
 )
 
 // Action is a command of the config file's [[actions]].
@@ -34,7 +34,7 @@ type Action struct {
 	Confirm bool
 }
 
-// ranMsg says a command bb started has ended.
+// ranMsg says a command tfx started has ended.
 type ranMsg struct {
 	name string
 	// out is the last line it wrote.
@@ -115,7 +115,7 @@ func quoted(args []string) string {
 }
 
 // execute runs args in dir: one that takes the terminal has it until it
-// ends, and bb waits; another runs while bb goes on, and is stopped when bb
+// ends, and tfx waits; another runs while tfx goes on, and is stopped when tfx
 // quits.
 func (m *Model) execute(name, dir string, args []string, terminal bool) tea.Cmd {
 	m.log.Info("run", "name", name, logging.KeyDir, dir, "args", args)
@@ -162,7 +162,7 @@ func (m *Model) ran(msg ranMsg) {
 	}
 }
 
-// hideImages takes the images bb drew off the terminal before a program
+// hideImages takes the images tfx drew off the terminal before a program
 // is given it; they are sent again after.
 func (m *Model) hideImages() tea.Cmd {
 	var ids []int

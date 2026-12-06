@@ -1,5 +1,5 @@
 // Package command runs the programs the config file names, such as the
-// trash command. It is the one package that starts other programs: bb's
+// trash command. It is the one package that starts other programs: tfx's
 // own code names no other tool. A command runs without a shell, so a name
 // with a space or a quote in it is one argument, as it is on disk.
 package command
@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/tfx/internal/model"
 )
 
 // PathsPlaceholder is the argument that becomes the paths, one argument
@@ -119,7 +119,7 @@ func run(ctx context.Context, dir string, args []string) (string, error) {
 
 // ownGroup runs cmd in a process group of its own, which stopping it
 // kills whole: a program that started others in the background ("worker &
-// wait") does not leave them changing files after bb stopped it. A program
+// wait") does not leave them changing files after tfx stopped it. A program
 // that ends with something still holding its output (a "sleep 100 &") is
 // not waited for past waitDelay.
 func ownGroup(cmd *exec.Cmd) {

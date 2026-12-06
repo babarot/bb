@@ -7,9 +7,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/babarot/bb/internal/name"
-	"github.com/babarot/bb/internal/preview"
-	"github.com/babarot/bb/internal/tui/keymap"
+	"github.com/babarot/tfx/internal/name"
+	"github.com/babarot/tfx/internal/preview"
+	"github.com/babarot/tfx/internal/tui/keymap"
 )
 
 // The viewer shows a whole file over the panes, to read it: text

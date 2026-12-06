@@ -6,8 +6,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/babarot/bb/internal/engine"
-	"github.com/babarot/bb/internal/migemo"
+	"github.com/babarot/tfx/internal/engine"
+	"github.com/babarot/tfx/internal/migemo"
 )
 
 // Typing a search moves the cursor to the first name that has it, from

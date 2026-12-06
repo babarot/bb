@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/babarot/bb/internal/engine"
-	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/tfx/internal/engine"
+	"github.com/babarot/tfx/internal/model"
 )
 
 // contents are the contents of the files in dir, sorted.
@@ -244,7 +244,7 @@ func TestAnEndedJobRereadsWhatItChanged(t *testing.T) {
 	listing(true)
 }
 
-// A job that ends lets its context go: it is not kept until bb quits.
+// A job that ends lets its context go: it is not kept until tfx quits.
 func TestAnEndedJobLetsItsContextGo(t *testing.T) {
 	src, dst := dirs(t)
 	write(t, filepath.Join(src, "a"), "a")

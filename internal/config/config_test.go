@@ -15,7 +15,7 @@ import (
 // every setting at its default.
 func TestLoadDefaults(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "bb", "config.toml")
+	path := filepath.Join(dir, "tfx", "config.toml")
 	cfg, err := Load(path)
 	if err != nil || !reflect.DeepEqual(cfg, Default()) {
 		t.Fatalf("Load of no file = %+v, %v", cfg, err)
@@ -213,7 +213,7 @@ func TestSettingsMatchDoc(t *testing.T) {
 }
 
 // Every setting the manual shows, uncommented, is read back at its
-// default, so what bb config reference prints can be copied as it is.
+// default, so what tfx config reference prints can be copied as it is.
 func TestManualParses(t *testing.T) {
 	setting, header := regexp.MustCompile(`^[a-z_]+ = `), regexp.MustCompile(`^\[[a-z_]+\]$`)
 	var b strings.Builder

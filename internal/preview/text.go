@@ -10,7 +10,7 @@ import (
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
 
-	"github.com/babarot/bb/internal/theme"
+	"github.com/babarot/tfx/internal/theme"
 )
 
 // Text is text as a preview shows it: its lines highlighted for the

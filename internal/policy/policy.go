@@ -11,7 +11,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
-	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/tfx/internal/model"
 )
 
 // ErrExists is why a rename onto another file is refused: that file would

@@ -22,5 +22,5 @@ Deleting for good walks a tree and removes what is in it. Walking it by path fol
 
 ## Consequences
 
-- RemoveTree is written against the Unix calls bb builds for (macOS and Linux); another system needs its own.
+- RemoveTree is written against the Unix calls tfx builds for (macOS and Linux); another system needs its own.
 - A directory replaced during the walk is left, and named, rather than removed.

@@ -17,7 +17,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/babarot/bb/internal/theme"
+	"github.com/babarot/tfx/internal/theme"
 )
 
 func pngOf(t *testing.T, w, h int) []byte {

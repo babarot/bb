@@ -80,9 +80,9 @@ func TestMatch(t *testing.T) {
 // The dictionary of C/Migemo loads, and one letter, which starts the
 // most readings, compiles in time.
 func TestRealDict(t *testing.T) {
-	path := os.Getenv("BB_MIGEMO_DICT")
+	path := os.Getenv("TFX_MIGEMO_DICT")
 	if path == "" {
-		t.Skip("BB_MIGEMO_DICT is not set")
+		t.Skip("TFX_MIGEMO_DICT is not set")
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -113,9 +113,9 @@ func TestRealDict(t *testing.T) {
 
 // Readings a Japanese user types, against the real dictionary.
 func TestRealDictReadings(t *testing.T) {
-	path := os.Getenv("BB_MIGEMO_DICT")
+	path := os.Getenv("TFX_MIGEMO_DICT")
 	if path == "" {
-		t.Skip("BB_MIGEMO_DICT is not set")
+		t.Skip("TFX_MIGEMO_DICT is not set")
 	}
 	f, err := os.Open(path)
 	if err != nil {

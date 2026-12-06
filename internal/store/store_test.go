@@ -7,7 +7,7 @@ import (
 )
 
 func TestLayout(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "bb", "layout.json")
+	path := filepath.Join(t.TempDir(), "tfx", "layout.json")
 	if l, err := LoadLayout(path); err != nil || l != (Layout{}) {
 		t.Fatalf("none: %+v %v", l, err)
 	}
@@ -35,7 +35,7 @@ func TestLayout(t *testing.T) {
 }
 
 func TestPlaces(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "bb", "places.json")
+	path := filepath.Join(t.TempDir(), "tfx", "places.json")
 	if ps, n, err := LoadPlaces(path); err != nil || ps != nil || n != 0 {
 		t.Fatalf("none: %v %d %v", ps, n, err)
 	}

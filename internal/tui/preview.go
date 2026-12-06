@@ -16,10 +16,10 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/babarot/bb/internal/model"
-	"github.com/babarot/bb/internal/name"
-	"github.com/babarot/bb/internal/preview"
-	"github.com/babarot/bb/internal/theme"
+	"github.com/babarot/tfx/internal/model"
+	"github.com/babarot/tfx/internal/name"
+	"github.com/babarot/tfx/internal/preview"
+	"github.com/babarot/tfx/internal/theme"
 )
 
 // The preview shows the file under the active pane's cursor: in place of
@@ -609,7 +609,7 @@ func (m *Model) terminalAnswer(msg tea.Msg) bool {
 }
 
 // imageIDs numbers the images sent; they start from a number of the
-// process, imageSeed, so that two bb in one terminal do not share one.
+// process, imageSeed, so that two tfx in one terminal do not share one.
 var (
 	imageIDs  uint32
 	imageSeed = uint32(os.Getpid()&0xff) << 16

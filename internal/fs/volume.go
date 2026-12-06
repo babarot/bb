@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/tfx/internal/model"
 )
 
 // maxLinks is how many symbolic links resolving a path follows.

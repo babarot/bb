@@ -1,4 +1,4 @@
-// Package archive reads zip files, whose inside bb shows as a read-only
+// Package archive reads zip files, whose inside tfx shows as a read-only
 // directory: what entries a directory in one holds, and the content of a
 // file in one. Names are made safe first: an entry whose path is absolute
 // or goes up out of the zip is left out, and a name written in Shift_JIS
@@ -22,7 +22,7 @@ import (
 
 	"golang.org/x/text/encoding/japanese"
 
-	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/tfx/internal/model"
 )
 
 // ErrReadOnly is a write inside an archive.
@@ -114,7 +114,7 @@ func read(p string) (*Archive, error) {
 					c.modTime = fi.ModTime()
 				}
 				// Windows zips say 0666 and 0777: no one else may
-				// write what bb extracts.
+				// write what tfx extracts.
 				if perm := zf.Mode().Perm() &^ 0o022; perm != 0 {
 					c.perm = perm
 				} else if !c.dir {
@@ -131,7 +131,7 @@ func read(p string) (*Archive, error) {
 	return a, nil
 }
 
-// entryName is the path of an entry as bb shows it, cleaned, and false
+// entryName is the path of an entry as tfx shows it, cleaned, and false
 // when it must be left out: absolute, going up out of the zip, or empty.
 func entryName(zf *zip.File) (string, bool) {
 	n := zf.Name

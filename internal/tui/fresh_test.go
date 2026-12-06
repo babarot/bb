@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/babarot/bb/internal/tui/keymap"
+	"github.com/babarot/tfx/internal/tui/keymap"
 )
 
 // Rows that come or change after the first listing of an open stand out

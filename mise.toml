@@ -1,4 +1,4 @@
-# Tasks for developing bb: mise tasks lists them, mise run <task> runs one.
+# Tasks for developing tfx: mise tasks lists them, mise run <task> runs one.
 # Go comes from wherever you have it (go.mod sets the minimum), the other
 # tools from [tools] below.
 
@@ -6,12 +6,12 @@
 golangci-lint = "2.15.0"
 
 [tasks.build]
-description = "Build ./bb"
-run = "go build -trimpath -o bb ."
+description = "Build ./tfx"
+run = "go build -trimpath -o tfx ."
 
 [tasks.clean]
-description = "Remove ./bb and coverage.out"
-run = "rm -f bb coverage.out"
+description = "Remove ./tfx and coverage.out"
+run = "rm -f tfx coverage.out"
 
 [tasks.test]
 description = "Check formatting, and run the Go tests with the race detector, writing coverage.out"

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/babarot/bb/internal/engine"
-	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/tfx/internal/engine"
+	"github.com/babarot/tfx/internal/model"
 )
 
 // writeZip writes a zip of name to body ("/" at the end for a directory,

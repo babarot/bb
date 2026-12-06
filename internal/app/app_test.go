@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/babarot/bb/internal/config"
-	"github.com/babarot/bb/internal/logging"
+	"github.com/babarot/tfx/internal/config"
+	"github.com/babarot/tfx/internal/logging"
 )
 
 var update = flag.Bool("update", false, "rewrite docs/reference/configuration.md")
@@ -38,7 +38,7 @@ func TestReference(t *testing.T) {
 
 func TestRunCommands(t *testing.T) {
 	var out, errOut bytes.Buffer
-	if code := Run([]string{"--version"}, &out, &errOut); code != 0 || out.String() != "bb dev\n" {
+	if code := Run([]string{"--version"}, &out, &errOut); code != 0 || out.String() != "tfx dev\n" {
 		t.Errorf("--version: %d %q", code, out.String())
 	}
 	out.Reset()
@@ -47,7 +47,7 @@ func TestRunCommands(t *testing.T) {
 		t.Errorf("config reference: %d\n%s", code, out.String())
 	}
 	errOut.Reset()
-	if code := Run([]string{"config", "show"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "bb config reference") {
+	if code := Run([]string{"config", "show"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "tfx config reference") {
 		t.Errorf("config show: %d %q", code, errOut.String())
 	}
 	errOut.Reset()
@@ -130,7 +130,7 @@ func TestSetupWritesTheFirstFile(t *testing.T) {
 	}
 }
 
-// A config directory that cannot be written leaves bb at its defaults.
+// A config directory that cannot be written leaves tfx at its defaults.
 func TestSetupStartsWhenTheFirstFileCannotBeWritten(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o555); err != nil {

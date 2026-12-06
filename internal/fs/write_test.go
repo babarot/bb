@@ -17,7 +17,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/tfx/internal/model"
 )
 
 func write(t *testing.T, path, content string) {
@@ -133,9 +133,9 @@ func TestCopyFile(t *testing.T) {
 	if err := os.Chtimes(src, mt, mt); err != nil {
 		t.Fatal(err)
 	}
-	xattr := "user.bb.test"
+	xattr := "user.tfx.test"
 	if runtime.GOOS == "darwin" {
-		xattr = "org.example.bb"
+		xattr = "org.example.tfx"
 	}
 	hasXattr := unix.Setxattr(src, xattr, []byte("v"), 0) == nil
 	var n int64

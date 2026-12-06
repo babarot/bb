@@ -7,9 +7,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/babarot/bb/internal/name"
-	"github.com/babarot/bb/internal/policy"
-	"github.com/babarot/bb/internal/tui/keymap"
+	"github.com/babarot/tfx/internal/name"
+	"github.com/babarot/tfx/internal/policy"
+	"github.com/babarot/tfx/internal/tui/keymap"
 )
 
 // helpPopup is the ? list: every action with its keys, by where they are

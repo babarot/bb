@@ -1,6 +1,6 @@
 # Architecture
 
-bb is split into layers. A package imports only packages of lower layers, and only the outside modules listed for it. The parts of the standard library that reach outside the process (running programs, system calls, the network) each belong to one package, so it is clear where bb touches the world.
+tfx is split into layers. A package imports only packages of lower layers, and only the outside modules listed for it. The parts of the standard library that reach outside the process (running programs, system calls, the network) each belong to one package, so it is clear where tfx touches the world.
 
 `arch_test.go` holds the table and fails when a package imports what it may not, when a package is not in the table, or when the table allows an import no package makes. The table below is written from it by `go test -run TestArchitectureDoc -update`.
 
@@ -20,9 +20,9 @@ bb is split into layers. A package imports only packages of lower layers, and on
 | 1 | `internal/command` | Running the commands the config file names, such as the trash command, without a shell | `internal/model` | - |
 | 1 | `internal/preview` | What a preview shows of a file's head: highlighted text, a hex dump, an image in half blocks or encoded for the terminal to draw | `internal/name`, `internal/theme` | `github.com/alecthomas/chroma/v2`, `github.com/charmbracelet/x/ansi`, `golang.org/x/image` |
 | 2 | `internal/archive` | Reading zip files, whose inside is shown as a read-only directory, with their names made safe | `internal/model` | `golang.org/x/text` |
-| 2 | `internal/store` | What bb remembers between runs, in files of its own: where the screen was split, and the places | - | - |
+| 2 | `internal/store` | What tfx remembers between runs, in files of its own: where the screen was split, and the places | - | - |
 | 2 | `internal/fs` | Reading and changing the file system: a directory's entries (getattrlistbulk on macOS), the volume a path is on and the volumes mounted, watching a directory for changes, and renaming without replacing | `internal/model` | `github.com/fsnotify/fsnotify`, `golang.org/x/sys/unix` |
-| 3 | `internal/engine` | What bb knows of the directories on screen, and the one place that reads and changes them: generations, limits on reads at once, watches and polls, renames | `internal/logging`, `internal/model`, `internal/policy` | - |
+| 3 | `internal/engine` | What tfx knows of the directories on screen, and the one place that reads and changes them: generations, limits on reads at once, watches and polls, renames | `internal/logging`, `internal/model`, `internal/policy` | - |
 | 4 | `internal/tui` | The screen: the two panes, the log area, the status line, the popups and the mouse | `internal/command`, `internal/engine`, `internal/logging`, `internal/migemo`, `internal/model`, `internal/name`, `internal/policy`, `internal/preview`, `internal/theme`, `internal/tui/keymap`, `internal/tui/statusline` | `charm.land/bubbletea/v2`, `charm.land/lipgloss/v2`, `github.com/charmbracelet/ultraviolet`, `github.com/charmbracelet/x/ansi` |
 | 5 | `internal/app` | Putting it together: flags, the config file, the log, the keymap, the engine, and starting the screen | `internal/archive`, `internal/command`, `internal/config`, `internal/engine`, `internal/fs`, `internal/logging`, `internal/migemo`, `internal/model`, `internal/store`, `internal/tui`, `internal/tui/keymap` | - |
 | 6 | `main` | Calls app.Run | `internal/app` | - |

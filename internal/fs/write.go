@@ -17,10 +17,10 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/tfx/internal/model"
 )
 
-// The writes bb makes, each in one way that never replaces a file it was
+// The writes tfx makes, each in one way that never replaces a file it was
 // not told to: a file is written under a temporary name and given its
 // name only by a step the system checks (Commit), a file is replaced only
 // by swapping it out and keeping it until it is checked (Exchange), and a
@@ -74,7 +74,7 @@ func (Disk) Commit(from, to string) error {
 	return commitOverPlaceholder(from, to, fi.IsDir())
 }
 
-// CommitTemp is Commit for a file bb wrote under a temporary name, which
+// CommitTemp is Commit for a file tfx wrote under a temporary name, which
 // no other program takes: on a volume without an exclusive rename it also
 // links the file to its name and unlinks the temporary one, which fails
 // when the name is taken. It is not for any other file: between the link

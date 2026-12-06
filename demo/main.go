@@ -1,4 +1,4 @@
-// Command demo runs bb on a made-up home directory, for recording the
+// Command demo runs tfx on a made-up home directory, for recording the
 // README's screen with VHS (demo/demo.tape): the real screen and engine,
 // on files written to a new temporary directory and shown at /home/demo,
 // at a fixed time. Nothing outside that directory is read or changed.
@@ -13,11 +13,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/babarot/bb/demo/internal/recording"
-	"github.com/babarot/bb/internal/engine"
-	"github.com/babarot/bb/internal/logging"
-	"github.com/babarot/bb/internal/tui"
-	"github.com/babarot/bb/internal/tui/keymap"
+	"github.com/babarot/tfx/demo/internal/recording"
+	"github.com/babarot/tfx/internal/engine"
+	"github.com/babarot/tfx/internal/logging"
+	"github.com/babarot/tfx/internal/tui"
+	"github.com/babarot/tfx/internal/tui/keymap"
 )
 
 func main() {
@@ -28,7 +28,7 @@ func main() {
 }
 
 func run() error {
-	root, err := os.MkdirTemp("", "bb-demo-")
+	root, err := os.MkdirTemp("", "tfx-demo-")
 	if err != nil {
 		return err
 	}

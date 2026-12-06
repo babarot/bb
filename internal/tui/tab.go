@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/babarot/bb/internal/engine"
-	"github.com/babarot/bb/internal/model"
-	"github.com/babarot/bb/internal/name"
+	"github.com/babarot/tfx/internal/engine"
+	"github.com/babarot/tfx/internal/model"
+	"github.com/babarot/tfx/internal/name"
 )
 
 // row is an entry as a tab shows it.
@@ -23,7 +23,7 @@ type row struct {
 	// gone marks an entry that left the directory while the cursor was on
 	// it: it stays, as it was last seen, until the cursor leaves it.
 	gone bool
-	// left marks a file a bb wrote for a moment and left, when it stopped
+	// left marks a file a tfx wrote for a moment and left, when it stopped
 	// before it could remove it.
 	left bool
 }

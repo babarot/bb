@@ -164,7 +164,7 @@ func TestEditHidesImages(t *testing.T) {
 	m.gfx = func(seq string) tea.Cmd { sent = append(sent, seq); return nil }
 	m.Update(uv.CellSizeEvent{Width: 10, Height: 20})
 	m.Update(uv.KittyGraphicsEvent{Options: kittyOptions(kittyQueryID), Payload: []byte("OK")})
-	f.files = map[string][]byte{"/home/me/src/bb/photo.heic": pngData(t, 200, 100)}
+	f.files = map[string][]byte{"/home/me/src/tfx/photo.heic": pngData(t, 200, 100)}
 	press(m, "v")
 	onto(t, m, "photo.heic")
 	settle(m)

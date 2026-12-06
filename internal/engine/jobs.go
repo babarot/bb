@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/babarot/bb/internal/logging"
-	"github.com/babarot/bb/internal/model"
-	"github.com/babarot/bb/internal/policy"
+	"github.com/babarot/tfx/internal/logging"
+	"github.com/babarot/tfx/internal/model"
+	"github.com/babarot/tfx/internal/policy"
 )
 
 // A job is a file operation the user asked for: a copy, a move, a delete
@@ -285,7 +285,7 @@ func (e *Engine) Retry(id uint64) uint64 {
 	return e.Start(spec)
 }
 
-// Jobs are the jobs, ended or not: an ended one stays until bb quits,
+// Jobs are the jobs, ended or not: an ended one stays until tfx quits,
 // for the list of jobs and for a retry.
 func (e *Engine) Jobs() []Job {
 	e.mu.Lock()
@@ -407,7 +407,7 @@ func (j *jobRun) run() {
 	e.startWaiting()
 	e.mu.Unlock()
 	// Its context is let go of by the engine's: kept, an ended job would
-	// hold on to it until bb quits.
+	// hold on to it until tfx quits.
 	j.cancel()
 }
 
@@ -1184,10 +1184,10 @@ func (e *Engine) reread(dir string) {
 	}
 }
 
-// The prefixes of the names bb gives files it is writing and files it is
+// The prefixes of the names tfx gives files it is writing and files it is
 // replacing, followed by the run's ID: the screen marks those another run
 // left, and hides this run's.
 const (
-	TempPrefix = ".bb-tmp-"
-	OldPrefix  = ".bb-old-"
+	TempPrefix = ".tfx-tmp-"
+	OldPrefix  = ".tfx-old-"
 )

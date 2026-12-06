@@ -8,19 +8,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/babarot/bb/internal/engine"
-	bbfs "github.com/babarot/bb/internal/fs"
+	"github.com/babarot/tfx/internal/engine"
+	bbfs "github.com/babarot/tfx/internal/fs"
 )
 
 // The jobs on a real network volume, in a directory of their own under
-// BB_NETWORK_DIR, removed after: a copy onto it, an overwrite there (SMB
+// TFX_NETWORK_DIR, removed after: a copy onto it, an overwrite there (SMB
 // has no exchange), and a move from the local disk onto it.
 func TestNetworkJobs(t *testing.T) {
-	base := os.Getenv("BB_NETWORK_DIR")
+	base := os.Getenv("TFX_NETWORK_DIR")
 	if base == "" {
-		t.Skip("BB_NETWORK_DIR is not set")
+		t.Skip("TFX_NETWORK_DIR is not set")
 	}
-	dst := filepath.Join(base, "bb-jobs-"+strconv.FormatInt(time.Now().UnixNano(), 36))
+	dst := filepath.Join(base, "tfx-jobs-"+strconv.FormatInt(time.Now().UnixNano(), 36))
 	if err := os.Mkdir(dst, 0o700); err != nil {
 		t.Fatal(err)
 	}

@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/text/encoding/japanese"
 
-	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/tfx/internal/model"
 )
 
 type entry struct {

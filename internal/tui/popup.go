@@ -6,7 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/babarot/bb/internal/tui/keymap"
+	"github.com/babarot/tfx/internal/tui/keymap"
 )
 
 // A popup is drawn over the screen and takes every key while it is open;

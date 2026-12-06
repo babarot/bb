@@ -1,14 +1,14 @@
 -- screen --
- bb   1 bb  [+]                                    1 bb  [+]                                        
-╭ ~/src/bb ──────────────────────────────── apfs ╮╭ README.md ─────────────────────────────────────╮
-│   NAME                    SIZE MODIFIED        ││# bb                                            │
+ tfx   1 tfx  [+]                                  1 tfx  [+]                                       
+╭ ~/src/tfx ─────────────────────────────── apfs ╮╭ README.md ─────────────────────────────────────╮
+│   NAME                    SIZE MODIFIED        ││# tfx                                           │
 │   ..                                           ││                                                │
 │   docs/                      - 26-12-05 09:30  ││A two-pane file manager.                        │
 │   src/                       - 26-12-05 09:30  ││                                                │
 │   bin                       0B 26-12-03 10:30  ││```go                                           │
 │   build.sh                812B 26-12-05 08:30  ││func main() {}                                  │
 │   photo.heic              2.3M 26-12-04 08:30  ││```                                             │
-│▎  README.md               4.0K 26-12-04 08:30  ││(the first 57B of 4.0K)                         │
+│▎  README.md               4.0K 26-12-04 08:30  ││(the first 58B of 4.0K)                         │
 │   red^[[31m.txt             5B 26-12-04 08:30  ││                                                │
 │   release.tar.gz         29.6M 26-12-04 08:30  ││                                                │
 │   がぎ.txt                 12B 26-12-04 08:30  ││                                                │
@@ -24,15 +24,15 @@
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
                                                                        apfs · trash: unset · ? keys 
 -- styles --
-L1 0-4 fg=#96bfff bg=#3b3b52 bold
-L1 4-5 bg=#1e1e2e
-L1 5-11 fg=#e0e4f0 bg=#525270 bold
-L1 11-50 fg=#8888a4 bg=#1e1e2e
-L1 50-56 fg=#e0e4f0 bg=#3b3b52
-L1 56-100 fg=#8888a4 bg=#1e1e2e
+L1 0-5 fg=#96bfff bg=#3b3b52 bold
+L1 5-6 bg=#1e1e2e
+L1 6-13 fg=#e0e4f0 bg=#525270 bold
+L1 13-50 fg=#8888a4 bg=#1e1e2e
+L1 50-57 fg=#e0e4f0 bg=#3b3b52
+L1 57-100 fg=#8888a4 bg=#1e1e2e
 L2 0-2 fg=#96bfff bg=#1e1e2e
-L2 2-11 fg=#d0d6e8 bg=#1e1e2e bold
-L2 11-44 fg=#96bfff bg=#1e1e2e
+L2 2-12 fg=#d0d6e8 bg=#1e1e2e bold
+L2 12-44 fg=#96bfff bg=#1e1e2e
 L2 44-49 fg=#8888a4 bg=#1e1e2e
 L2 49-50 fg=#96bfff bg=#1e1e2e
 L2 50-52 fg=#525270 bg=#1e1e2e

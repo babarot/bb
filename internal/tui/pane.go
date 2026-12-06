@@ -1,6 +1,6 @@
 package tui
 
-import "github.com/babarot/bb/internal/engine"
+import "github.com/babarot/tfx/internal/engine"
 
 // pane is one of the two panes: its tabs, and the one shown. The engine
 // reads for the pane, as one view, the directory of the tab shown alone.

@@ -1,4 +1,4 @@
-// Package theme holds the color schemes bb can be drawn in, each a palette
+// Package theme holds the color schemes tfx can be drawn in, each a palette
 // whose colors are named by what they are, not where the screen uses them;
 // the screen gives them their uses. Colors come from here alone, so a
 // golden file's colors do not change with the terminal's settings.

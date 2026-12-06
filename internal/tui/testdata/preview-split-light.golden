@@ -1,6 +1,6 @@
 -- screen --
- bb   1 bb  [+]                                    1 bb  [+]                                        
-╭ ~/src/bb ──────────────────────────────── apfs ╮╭ ~/src/bb ──────────────────────────────── apfs ╮
+ tfx   1 tfx  [+]                                  1 tfx  [+]                                       
+╭ ~/src/tfx ─────────────────────────────── apfs ╮╭ ~/src/tfx ─────────────────────────────── apfs ╮
 │   NAME                    SIZE MODIFIED        ││   NAME                    SIZE MODIFIED        │
 │   docs/                      - 26-12-05 09:30 ↑││   ..                                          ↑│
 │   src/                       - 26-12-05 09:30 │││▏  docs/                      - 26-12-05 09:30 █│
@@ -10,7 +10,7 @@
 │▎  README.md               4.0K 26-12-04 08:30 ↓││   photo.heic              2.3M 26-12-04 08:30 ↓│
 ╰─────────────────────────────────────────── 6/9 ╯╰─────────────────────────────────────────── 1/9 ╯
 ╭ README.md ───────────────────────────────────────────────────────────────────────────────────────╮
-│# bb                                                                                             ↑│
+│# tfx                                                                                            ↑│
 │                                                                                                 █│
 │A two-pane file manager.                                                                         █│
 │                                                                                                 ││
@@ -24,20 +24,20 @@
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
                                                                        apfs · trash: unset · ? keys 
 -- styles --
-L1 0-4 fg=#1e66f5 bg=#ccd0da bold
-L1 4-5 bg=#eff1f5
-L1 5-11 fg=#4c4f69 bg=#bcc0cc bold
-L1 11-50 fg=#7c7f93 bg=#eff1f5
-L1 50-56 fg=#4c4f69 bg=#ccd0da
-L1 56-100 fg=#7c7f93 bg=#eff1f5
+L1 0-5 fg=#1e66f5 bg=#ccd0da bold
+L1 5-6 bg=#eff1f5
+L1 6-13 fg=#4c4f69 bg=#bcc0cc bold
+L1 13-50 fg=#7c7f93 bg=#eff1f5
+L1 50-57 fg=#4c4f69 bg=#ccd0da
+L1 57-100 fg=#7c7f93 bg=#eff1f5
 L2 0-2 fg=#1e66f5 bg=#eff1f5
-L2 2-11 fg=#5c5f77 bg=#eff1f5 bold
-L2 11-44 fg=#1e66f5 bg=#eff1f5
+L2 2-12 fg=#5c5f77 bg=#eff1f5 bold
+L2 12-44 fg=#1e66f5 bg=#eff1f5
 L2 44-49 fg=#7c7f93 bg=#eff1f5
 L2 49-50 fg=#1e66f5 bg=#eff1f5
 L2 50-52 fg=#bcc0cc bg=#eff1f5
-L2 52-61 fg=#7c7f93 bg=#eff1f5
-L2 61-94 fg=#bcc0cc bg=#eff1f5
+L2 52-62 fg=#7c7f93 bg=#eff1f5
+L2 62-94 fg=#bcc0cc bg=#eff1f5
 L2 94-99 fg=#7c7f93 bg=#eff1f5
 L2 99-100 fg=#bcc0cc bg=#eff1f5
 L3 0-4 fg=#1e66f5 bg=#eff1f5

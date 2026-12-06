@@ -12,13 +12,13 @@ import (
 )
 
 // networkDir is a directory on a network volume to measure and check on,
-// from BB_NETWORK_DIR: the tests below write only in a directory of their
+// from TFX_NETWORK_DIR: the tests below write only in a directory of their
 // own under it, and remove only that. They are skipped when it is not set.
 func networkDir(t *testing.T) string {
 	t.Helper()
-	d := os.Getenv("BB_NETWORK_DIR")
+	d := os.Getenv("TFX_NETWORK_DIR")
 	if d == "" {
-		t.Skip("BB_NETWORK_DIR is not set")
+		t.Skip("TFX_NETWORK_DIR is not set")
 	}
 	return d
 }
@@ -26,7 +26,7 @@ func networkDir(t *testing.T) string {
 // ownDir is a new directory under the network directory, removed after.
 func ownDir(t *testing.T) string {
 	t.Helper()
-	d := filepath.Join(networkDir(t), "bb-test-"+strconv.FormatInt(time.Now().UnixNano(), 36))
+	d := filepath.Join(networkDir(t), "tfx-test-"+strconv.FormatInt(time.Now().UnixNano(), 36))
 	if err := os.Mkdir(d, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func ownDir(t *testing.T) string {
 }
 
 // How long a directory of many files takes to read, in bulk and file by
-// file, from BB_NETWORK_DIR/many when it is there.
+// file, from TFX_NETWORK_DIR/many when it is there.
 func TestNetworkRead(t *testing.T) {
 	d := filepath.Join(networkDir(t), "many")
 	v, err := Disk{}.Volume(d)
@@ -67,9 +67,9 @@ func TestNetworkRead(t *testing.T) {
 		}
 	}
 	each := time.Since(start)
-	t.Logf("%d entries: bb %v, ReadDir and Lstat each %v", len(es), bulk, each)
+	t.Logf("%d entries: tfx %v, ReadDir and Lstat each %v", len(es), bulk, each)
 	if len(es) != len(names) {
-		t.Errorf("bb read %d entries, ReadDir %d", len(es), len(names))
+		t.Errorf("tfx read %d entries, ReadDir %d", len(es), len(names))
 	}
 }
 

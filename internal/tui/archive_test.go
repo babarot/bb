@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/babarot/bb/internal/engine"
-	"github.com/babarot/bb/internal/model"
-	"github.com/babarot/bb/internal/tui/keymap"
+	"github.com/babarot/tfx/internal/engine"
+	"github.com/babarot/tfx/internal/model"
+	"github.com/babarot/tfx/internal/tui/keymap"
 )
 
 // inZip shows the inside of a zip in the active pane: enter opens it, on
@@ -15,7 +15,7 @@ func inZip(t *testing.T, m *Model, f *fakeEngine) {
 	t.Helper()
 	onto(t, m, "a.zip")
 	press(m, "enter")
-	if got := f.last(leftView); got != "/home/me/src/bb/a.zip:" {
+	if got := f.last(leftView); got != "/home/me/src/tfx/a.zip:" {
 		t.Fatalf("opened %q", got)
 	}
 	m.Update(eventMsg{View: leftView, Gen: f.gens[leftView], Listing: model.Listing{Path: f.last(leftView),
@@ -50,11 +50,11 @@ func TestZipOpens(t *testing.T) {
 	// c copies out of it.
 	onto(t, m, "top.txt")
 	press(m, "c")
-	if len(f.started) != 1 || f.started[0].Sources[0] != "/home/me/src/bb/a.zip:/top.txt" || f.started[0].Dest != "/home/me/src/bb" {
+	if len(f.started) != 1 || f.started[0].Sources[0] != "/home/me/src/tfx/a.zip:/top.txt" || f.started[0].Dest != "/home/me/src/tfx" {
 		t.Errorf("copy out: %+v", f.started)
 	}
 	press(m, "backspace")
-	if got := f.last(leftView); got != "/home/me/src/bb" {
+	if got := f.last(leftView); got != "/home/me/src/tfx" {
 		t.Errorf("back to %q", got)
 	}
 	result(m, f, leftView, append(fixture(), file("a.zip", 652))...)
@@ -87,7 +87,7 @@ func TestExtract(t *testing.T) {
 	}
 	onto(t, m, "a.zip")
 	press(m, "U")
-	want := engine.JobSpec{Kind: engine.JobExtract, Sources: []string{"/home/me/src/bb/a.zip:"}, Dest: "/home/me/src/bb", As: "a"}
+	want := engine.JobSpec{Kind: engine.JobExtract, Sources: []string{"/home/me/src/tfx/a.zip:"}, Dest: "/home/me/src/tfx", As: "a"}
 	if len(f.started) != 1 || f.started[0].Kind != want.Kind || f.started[0].Sources[0] != want.Sources[0] || f.started[0].Dest != want.Dest || f.started[0].As != want.As {
 		t.Errorf("started %+v", f.started)
 	}
@@ -109,7 +109,7 @@ func TestExtract(t *testing.T) {
 // The preview of a zip lists what is at its top.
 func TestZipPreview(t *testing.T) {
 	m, f := withZip(t)
-	f.lists = map[string][]model.Entry{"/home/me/src/bb/a.zip:": {dir("中身"), file("トップ.txt", 6)}}
+	f.lists = map[string][]model.Entry{"/home/me/src/tfx/a.zip:": {dir("中身"), file("トップ.txt", 6)}}
 	press(m, "v")
 	onto(t, m, "a.zip")
 	settle(m)

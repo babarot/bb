@@ -1,4 +1,4 @@
-// Package engine holds what bb knows of the directories on screen, and is
+// Package engine holds what tfx knows of the directories on screen, and is
 // the one place that reads them. The screen asks it to open a directory
 // for a view (a pane) and gets the result as an event; it never reads the
 // disk itself, so a slow volume cannot stop the screen.
@@ -27,9 +27,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/babarot/bb/internal/logging"
-	"github.com/babarot/bb/internal/model"
-	"github.com/babarot/bb/internal/policy"
+	"github.com/babarot/tfx/internal/logging"
+	"github.com/babarot/tfx/internal/model"
+	"github.com/babarot/tfx/internal/policy"
 )
 
 // NameLister is an FS that can read the names of a directory alone much

@@ -21,11 +21,11 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/babarot/bb/internal/engine"
-	"github.com/babarot/bb/internal/logging"
-	"github.com/babarot/bb/internal/model"
-	"github.com/babarot/bb/internal/theme"
-	"github.com/babarot/bb/internal/tui/keymap"
+	"github.com/babarot/tfx/internal/engine"
+	"github.com/babarot/tfx/internal/logging"
+	"github.com/babarot/tfx/internal/model"
+	"github.com/babarot/tfx/internal/theme"
+	"github.com/babarot/tfx/internal/tui/keymap"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files")
@@ -167,7 +167,7 @@ func start(t *testing.T, km keymap.Map, w, h int, opts ...startOpt) (*Model, *fa
 	f := newFakeEngine()
 	set := Settings{
 		ThemeDark: theme.DefaultDark, ThemeLight: theme.DefaultLight,
-		Dir: "/home/me/src/bb", Home: "/home/me", Location: time.UTC,
+		Dir: "/home/me/src/tfx", Home: "/home/me", Location: time.UTC,
 		Now:        func() time.Time { return clock },
 		TabNumbers: true, NewTabDir: NewTabCurrent,
 	}
@@ -281,7 +281,7 @@ func TestQuit(t *testing.T) {
 // Both panes open the start directory.
 func TestStart(t *testing.T) {
 	_, f := start(t, keymap.Default(), 60, 10)
-	if f.last(leftView) != "/home/me/src/bb" || f.last(rightView) != "/home/me/src/bb" {
+	if f.last(leftView) != "/home/me/src/tfx" || f.last(rightView) != "/home/me/src/tfx" {
 		t.Errorf("opened %v", f.opened)
 	}
 }
@@ -364,7 +364,7 @@ func TestMove(t *testing.T) {
 func TestEnterAndLeave(t *testing.T) {
 	m, f := loaded(t)
 	press(m, "j", "enter")
-	if f.last(leftView) != "/home/me/src/bb/src" {
+	if f.last(leftView) != "/home/me/src/tfx/src" {
 		t.Fatalf("opened %q", f.last(leftView))
 	}
 	if got := plainLines(m)[4]; !strings.Contains(got, "reading…") {
@@ -375,14 +375,14 @@ func TestEnterAndLeave(t *testing.T) {
 		t.Errorf("in src: %q", got)
 	}
 	press(m, "backspace")
-	if f.last(leftView) != "/home/me/src/bb" {
+	if f.last(leftView) != "/home/me/src/tfx" {
 		t.Fatalf("opened %q", f.last(leftView))
 	}
 	result(m, f, leftView, fixture()...)
 	if got := cursorName(m, 0); got != "src" {
 		t.Errorf("back up, the cursor is on %q", got)
 	}
-	if f.last(rightView) != "/home/me/src/bb" || len(f.opened[rightView]) != 1 {
+	if f.last(rightView) != "/home/me/src/tfx" || len(f.opened[rightView]) != 1 {
 		t.Errorf("the other pane opened %v", f.opened[rightView])
 	}
 }
@@ -397,11 +397,11 @@ func TestEnterFails(t *testing.T) {
 		t.Fatalf("a file was entered: %v", f.opened[leftView])
 	}
 	press(m, "esc", "g", "j", "j", "j", "enter")
-	if f.last(leftView) != "/home/me/src/bb/bin" {
+	if f.last(leftView) != "/home/me/src/tfx/bin" {
 		t.Fatalf("the link was not tried: %q", f.last(leftView))
 	}
-	failure(m, f, leftView, &fs.PathError{Op: "open", Path: "/home/me/src/bb/bin", Err: syscall.ENOTDIR})
-	if f.last(leftView) != "/home/me/src/bb" {
+	failure(m, f, leftView, &fs.PathError{Op: "open", Path: "/home/me/src/tfx/bin", Err: syscall.ENOTDIR})
+	if f.last(leftView) != "/home/me/src/tfx" {
 		t.Fatalf("did not go back: %q", f.last(leftView))
 	}
 	result(m, f, leftView, fixture()...)
@@ -626,9 +626,9 @@ func TestLogArea(t *testing.T) {
 func TestGolden(t *testing.T) {
 	recs := logging.NewRecords(10, func() time.Time { return clock })
 	log := slog.New(recs.Handler(slog.LevelDebug))
-	log.Debug("read", logging.KeyDir, "/home/me/src/bb", "entries", 9)
+	log.Debug("read", logging.KeyDir, "/home/me/src/tfx", "entries", 9)
 	log.Info("start", logging.KeyVersion, "dev")
-	log.Warn("not watched; polled", logging.KeyDir, "/home/me/src/bb")
+	log.Warn("not watched; polled", logging.KeyDir, "/home/me/src/tfx")
 	log.Error("cannot read", logging.KeyErr, "permission denied")
 	withLog := func(s *Settings) { s.Records = recs; s.Trash = []string{"/usr/local/bin/gomi", "{paths}"} }
 
@@ -758,12 +758,12 @@ func TestTextBoxesFromNewInput(t *testing.T) {
 func TestHAndL(t *testing.T) {
 	m, f := loaded(t)
 	press(m, "j", "l")
-	if f.last(leftView) != "/home/me/src/bb/src" {
+	if f.last(leftView) != "/home/me/src/tfx/src" {
 		t.Fatalf("l opened %q", f.last(leftView))
 	}
 	result(m, f, leftView, file("main.go", 100))
 	press(m, "h")
-	if f.last(leftView) != "/home/me/src/bb" {
+	if f.last(leftView) != "/home/me/src/tfx" {
 		t.Fatalf("h opened %q", f.last(leftView))
 	}
 	result(m, f, leftView, fixture()...)

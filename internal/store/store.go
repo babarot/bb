@@ -1,5 +1,5 @@
-// Package store keeps what bb remembers between runs, in files of its own
-// under $XDG_STATE_HOME/bb: where the panes were split, and the places
+// Package store keeps what tfx remembers between runs, in files of its own
+// under $XDG_STATE_HOME/tfx: where the panes were split, and the places
 // the list of volumes shows.
 package store
 
@@ -22,12 +22,12 @@ type Layout struct {
 	Split float64 `json:"split,omitempty"`
 }
 
-// LayoutPath is where the layout is kept: $XDG_STATE_HOME/bb/layout.json,
-// or ~/.local/state/bb/layout.json.
+// LayoutPath is where the layout is kept: $XDG_STATE_HOME/tfx/layout.json,
+// or ~/.local/state/tfx/layout.json.
 func LayoutPath() string { return statePath("layout.json") }
 
-// PlacesPath is where the places are kept: $XDG_STATE_HOME/bb/places.json,
-// or ~/.local/state/bb/places.json.
+// PlacesPath is where the places are kept: $XDG_STATE_HOME/tfx/places.json,
+// or ~/.local/state/tfx/places.json.
 func PlacesPath() string { return statePath("places.json") }
 
 func statePath(name string) string {
@@ -39,7 +39,7 @@ func statePath(name string) string {
 		}
 		dir = filepath.Join(home, ".local", "state")
 	}
-	return filepath.Join(dir, "bb", name)
+	return filepath.Join(dir, "tfx", name)
 }
 
 // LoadLayout reads the layout at path: the default when there is none, and

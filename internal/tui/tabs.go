@@ -8,8 +8,8 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/babarot/bb/internal/model"
-	"github.com/babarot/bb/internal/name"
+	"github.com/babarot/tfx/internal/model"
+	"github.com/babarot/tfx/internal/name"
 )
 
 // maxTabs is the most tabs a pane has: as many as the keys that show a tab
@@ -231,7 +231,7 @@ func (m *Model) tabCells(i int) []tabCell {
 }
 
 // tabRoom is where pane i's tab bar goes on the first line: above the
-// pane, the left one after bb's name, a cell short of the next.
+// pane, the left one after tfx's name, a cell short of the next.
 func (m *Model) tabRoom(i int) (x, w int) {
 	lw := m.leftWidth()
 	if i == 0 {
@@ -241,10 +241,10 @@ func (m *Model) tabRoom(i int) (x, w int) {
 	return lw, m.width - lw
 }
 
-// headerName is bb's name at the left of the first line.
-const headerName = " bb "
+// headerName is tfx's name at the left of the first line.
+const headerName = " tfx "
 
-// header is the first line: bb's name, then the tabs of each pane above
+// header is the first line: tfx's name, then the tabs of each pane above
 // it.
 func (m *Model) header() string {
 	var l line

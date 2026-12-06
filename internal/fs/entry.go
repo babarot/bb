@@ -6,7 +6,7 @@ import (
 	iofs "io/fs"
 	"syscall"
 
-	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/tfx/internal/model"
 )
 
 // entryOf is the entry of name from what Lstat says of it.

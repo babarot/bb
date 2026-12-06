@@ -1,4 +1,4 @@
-// Package tui is bb's screen. It reads keys by action through the keymap,
+// Package tui is tfx's screen. It reads keys by action through the keymap,
 // draws in the theme's colors alone, and asks the engine for every
 // directory it shows: it never reads the disk itself, so a slow volume
 // cannot stop it. What it does goes to the log, never to the terminal it
@@ -16,14 +16,14 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/babarot/bb/internal/engine"
-	"github.com/babarot/bb/internal/logging"
-	"github.com/babarot/bb/internal/migemo"
-	"github.com/babarot/bb/internal/model"
-	"github.com/babarot/bb/internal/name"
-	"github.com/babarot/bb/internal/theme"
-	"github.com/babarot/bb/internal/tui/keymap"
-	"github.com/babarot/bb/internal/tui/statusline"
+	"github.com/babarot/tfx/internal/engine"
+	"github.com/babarot/tfx/internal/logging"
+	"github.com/babarot/tfx/internal/migemo"
+	"github.com/babarot/tfx/internal/model"
+	"github.com/babarot/tfx/internal/name"
+	"github.com/babarot/tfx/internal/theme"
+	"github.com/babarot/tfx/internal/tui/keymap"
+	"github.com/babarot/tfx/internal/tui/statusline"
 )
 
 // Engine is what the screen asks for directories. internal/app gives the
@@ -83,7 +83,7 @@ type Settings struct {
 	// NewTabCurrent, NewTabHome, NewTabStart.
 	TabNumbers bool
 	NewTabDir  string
-	// Layout is where the screen was split when bb last ran.
+	// Layout is where the screen was split when tfx last ran.
 	Layout Layout
 	// SaveLayout keeps the layout for the next run; nil keeps nothing.
 	SaveLayout func(Layout) error
@@ -127,8 +127,8 @@ type Model struct {
 	set Settings
 	loc *time.Location
 	now func() time.Time
-	// commands is how many commands bb started run while it goes on;
-	// cmdStop stops them, as bb quits.
+	// commands is how many commands tfx started run while it goes on;
+	// cmdStop stops them, as tfx quits.
 	commands int
 	// lent says a program has the terminal: images are not sent.
 	lent    bool
@@ -176,7 +176,7 @@ type Model struct {
 	// jobRows are the jobs of the rows of the job list as last drawn, 0
 	// for a row of none.
 	jobRows []uint64
-	// leftSaid are the directories where files left by bb were told of.
+	// leftSaid are the directories where files left by tfx were told of.
 	leftSaid map[string]bool
 
 	// search is the search being typed; lastQuery the last one done, for

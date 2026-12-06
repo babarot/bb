@@ -11,9 +11,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/babarot/bb/internal/engine"
-	"github.com/babarot/bb/internal/model"
-	"github.com/babarot/bb/internal/tui/keymap"
+	"github.com/babarot/tfx/internal/engine"
+	"github.com/babarot/tfx/internal/model"
+	"github.com/babarot/tfx/internal/tui/keymap"
 )
 
 // key gives m each key through Update, as the program does: a question
@@ -41,11 +41,11 @@ func TestCopyAndMove(t *testing.T) {
 	m, f := loaded(t)
 	m.panes[1].tab().path = "/other"
 	keys(m, "c")
-	if len(f.started) != 1 || !slices.Equal(f.started[0].Sources, []string{"/home/me/src/bb/docs"}) || f.started[0].Dest != "/other" || f.started[0].Kind != engine.JobCopy {
+	if len(f.started) != 1 || !slices.Equal(f.started[0].Sources, []string{"/home/me/src/tfx/docs"}) || f.started[0].Dest != "/other" || f.started[0].Kind != engine.JobCopy {
 		t.Fatalf("copy: %+v", f.started)
 	}
 	keys(m, "down", "space", "space", "m")
-	if len(f.started) != 2 || !slices.Equal(f.started[1].Sources, []string{"/home/me/src/bb/src", "/home/me/src/bb/bin"}) || f.started[1].Kind != engine.JobMove {
+	if len(f.started) != 2 || !slices.Equal(f.started[1].Sources, []string{"/home/me/src/tfx/src", "/home/me/src/tfx/bin"}) || f.started[1].Kind != engine.JobMove {
 		t.Fatalf("move: %+v", f.started[1])
 	}
 	if len(m.panes[0].tab().marks) != 0 {
@@ -66,7 +66,7 @@ func TestTrashKey(t *testing.T) {
 	}
 	m, f = loaded(t, withTrash)
 	keys(m, "space", "d")
-	if len(f.started) != 1 || f.started[0].Kind != engine.JobTrash || f.started[0].Dest != "/home/me/src/bb" {
+	if len(f.started) != 1 || f.started[0].Kind != engine.JobTrash || f.started[0].Dest != "/home/me/src/tfx" {
 		t.Fatalf("trash: %+v", f.started)
 	}
 }
@@ -168,7 +168,7 @@ func TestJobEnd(t *testing.T) {
 		t.Errorf("progress not in the job list:\n%s", screen(m))
 	}
 	jobEvent(m, engine.Job{ID: 1, Spec: f.started[0], State: engine.JobDone,
-		Failed: []engine.Failure{{Source: "/home/me/src/bb/docs", Err: errors.New("no room")}}})
+		Failed: []engine.Failure{{Source: "/home/me/src/tfx/docs", Err: errors.New("no room")}}})
 	if !strings.Contains(screen(m), "copy: 1 failed: docs: no room · R tries again") {
 		t.Errorf("the failure is not told:\n%s", screen(m))
 	}
@@ -210,7 +210,7 @@ func TestQuitWithJobs(t *testing.T) {
 func TestMkdir(t *testing.T) {
 	m, f := loaded(t)
 	keys(m, "K", "n", "e", "w", "enter")
-	if len(f.started) != 1 || f.started[0].Kind != engine.JobMkdir || f.started[0].Dest != "/home/me/src/bb/new" || m.pop != nil {
+	if len(f.started) != 1 || f.started[0].Kind != engine.JobMkdir || f.started[0].Dest != "/home/me/src/tfx/new" || m.pop != nil {
 		t.Fatalf("mkdir: %+v", f.started)
 	}
 	keys(m, "K", ".", ".", "enter")
@@ -223,12 +223,12 @@ func TestMkdir(t *testing.T) {
 // marked, and told of once.
 func TestLeftFiles(t *testing.T) {
 	m, f := loaded(t, func(s *Settings) { s.Run = "abcd" })
-	result(m, f, leftView, file("a", 1), file(".bb-tmp-abcd-1", 1), file(".bb-tmp-ffff-3", 1), file(".bb-old-abcd-2", 1))
+	result(m, f, leftView, file("a", 1), file(".tfx-tmp-abcd-1", 1), file(".tfx-tmp-ffff-3", 1), file(".tfx-old-abcd-2", 1))
 	s := screen(m)
-	if strings.Contains(s, ".bb-tmp-abcd-1") {
+	if strings.Contains(s, ".tfx-tmp-abcd-1") {
 		t.Errorf("this run's file is shown:\n%s", s)
 	}
-	if strings.Count(s, "(left by bb)") != 2 || !strings.Contains(s, "left by a stopped bb") {
+	if strings.Count(s, "(left by tfx)") != 2 || !strings.Contains(s, "left by a stopped tfx") {
 		t.Errorf("the files left are not marked:\n%s", s)
 	}
 }

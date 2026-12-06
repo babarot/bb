@@ -12,7 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/babarot/bb/internal/near"
+	"github.com/babarot/tfx/internal/near"
 )
 
 // Action is something a key does, named as it is under [keys], for what it

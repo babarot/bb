@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/tfx/internal/model"
 )
 
 func TestBatches(t *testing.T) {

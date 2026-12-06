@@ -1,4 +1,4 @@
-// Package app puts bb together: it reads the flags and the config file,
+// Package app puts tfx together: it reads the flags and the config file,
 // opens the log, makes the keymap and the engine, and starts the screen. Nothing below it
 // reads flags or the environment, or keeps state in a package variable;
 // what each part needs is made here and passed down.
@@ -17,28 +17,28 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/babarot/bb/internal/command"
-	"github.com/babarot/bb/internal/config"
-	"github.com/babarot/bb/internal/engine"
-	"github.com/babarot/bb/internal/logging"
-	"github.com/babarot/bb/internal/migemo"
-	"github.com/babarot/bb/internal/store"
-	"github.com/babarot/bb/internal/tui"
-	"github.com/babarot/bb/internal/tui/keymap"
+	"github.com/babarot/tfx/internal/command"
+	"github.com/babarot/tfx/internal/config"
+	"github.com/babarot/tfx/internal/engine"
+	"github.com/babarot/tfx/internal/logging"
+	"github.com/babarot/tfx/internal/migemo"
+	"github.com/babarot/tfx/internal/store"
+	"github.com/babarot/tfx/internal/tui"
+	"github.com/babarot/tfx/internal/tui/keymap"
 )
 
-// Version is bb's version, set when a release is built.
+// Version is tfx's version, set when a release is built.
 var Version = "dev"
 
 // LevelEnv names the environment variable that sets the log level, below
 // --debug and above the config file.
-const LevelEnv = "BB_LOG_LEVEL"
+const LevelEnv = "TFX_LOG_LEVEL"
 
-const usage = `bb is a two-pane file manager for the terminal.
+const usage = `tfx is a two-pane file manager for the terminal.
 
 Usage:
-  bb [flags] [directory]
-  bb config reference    print every setting at its default
+  tfx [flags] [directory]
+  tfx config reference    print every setting at its default
 
 Config: %s
 Log:    %s
@@ -46,10 +46,10 @@ Log:    %s
 Flags:
 `
 
-// Run runs bb with args, the command line without the program's name, and
+// Run runs tfx with args, the command line without the program's name, and
 // returns the exit code.
 func Run(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("bb", flag.ContinueOnError)
+	fs := flag.NewFlagSet("tfx", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), usage, config.TildePath(config.Path()), config.TildePath(logging.DefaultPath()))
@@ -65,23 +65,23 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if *showVersion {
-		fmt.Fprintln(stdout, "bb", Version)
+		fmt.Fprintln(stdout, "tfx", Version)
 		return 0
 	}
 	if fs.Arg(0) == "config" {
 		return configCommand(fs.Args()[1:], stdout, stderr)
 	}
 	if fs.NArg() > 1 {
-		fmt.Fprintln(stderr, "bb: one directory at most")
+		fmt.Fprintln(stderr, "tfx: one directory at most")
 		return 2
 	}
 	return start(fs.Arg(0), *cfgPath, *debug, stderr)
 }
 
-// configCommand runs bb config: only reference so far.
+// configCommand runs tfx config: only reference so far.
 func configCommand(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 1 || args[0] != "reference" {
-		fmt.Fprintln(stderr, "bb: usage: bb config reference")
+		fmt.Fprintln(stderr, "tfx: usage: tfx config reference")
 		return 2
 	}
 	fmt.Fprint(stdout, config.Manual(KeysManual()))
@@ -94,7 +94,7 @@ func start(dir, cfgPath string, debug bool, stderr io.Writer) int {
 	recs := logging.NewRecords(0, nil)
 	log, closeLog, err := logging.Open(logging.Options{Level: level, Records: recs})
 	if err != nil {
-		fmt.Fprintf(stderr, "bb: open the log file: %v\n", err)
+		fmt.Fprintf(stderr, "tfx: open the log file: %v\n", err)
 		return 1
 	}
 	defer closeLog.Close()
@@ -109,7 +109,7 @@ func start(dir, cfgPath string, debug bool, stderr io.Writer) int {
 	}
 	dir, err = startDir(dir)
 	if err != nil {
-		fmt.Fprintf(stderr, "bb: %v\n", err)
+		fmt.Fprintf(stderr, "tfx: %v\n", err)
 		return 1
 	}
 	log.Info("start", logging.KeyVersion, Version, "config", cfgPath, logging.KeyDir, dir, "log_level", level.Level().String())
@@ -159,7 +159,7 @@ func start(dir, cfgPath string, debug bool, stderr io.Writer) int {
 	err = tui.Run(context.Background(), eng, km, log, set)
 	if err != nil {
 		log.Error("the screen stopped", logging.KeyErr, err.Error())
-		fmt.Fprintf(stderr, "bb: %v\n", err)
+		fmt.Fprintf(stderr, "tfx: %v\n", err)
 		return 1
 	}
 	log.Info("quit")
@@ -167,7 +167,7 @@ func start(dir, cfgPath string, debug bool, stderr io.Writer) int {
 }
 
 // screenSettings are the settings of the screen that come from the config
-// file and the environment, bb started in dir.
+// file and the environment, tfx started in dir.
 func screenSettings(cfg config.File, dir, home string, getenv func(string) string) tui.Settings {
 	return tui.Settings{
 		ThemeDark: cfg.Theme.Dark, ThemeLight: cfg.Theme.Light,
@@ -186,19 +186,19 @@ func screenSettings(cfg config.File, dir, home string, getenv func(string) strin
 }
 
 // setup reads the config file at path, makes the keymap from it, and sets
-// level: debug wins, then env (BB_LOG_LEVEL), then the file.
+// level: debug wins, then env (TFX_LOG_LEVEL), then the file.
 //
 // At the default path a missing file is written with no setting in it, and
-// bb starts with the defaults when it cannot be written: bb needs no file
+// tfx starts with the defaults when it cannot be written: tfx needs no file
 // to run. A path given with --config must hold a file, so that a mistyped
-// one does not start bb quietly with the defaults.
+// one does not start tfx quietly with the defaults.
 func setup(path string, debug bool, env string, level *slog.LevelVar, log *slog.Logger) (config.File, keymap.Map, error) {
 	if path == config.Path() {
 		if err := config.WriteTemplate(path); err != nil {
 			log.Warn("could not write the config file", "path", path, logging.KeyErr, err.Error())
 		}
 	} else if _, err := os.Stat(path); err != nil {
-		return config.File{}, keymap.Map{}, fmt.Errorf("bb: --config: %w", err)
+		return config.File{}, keymap.Map{}, fmt.Errorf("tfx: --config: %w", err)
 	}
 	cfg, err := config.Load(path)
 	if err != nil {
@@ -227,7 +227,7 @@ func logLevel(debug bool, env, file string) (slog.Level, error) {
 	if strings.TrimSpace(env) != "" {
 		l, err := logging.ParseLevel(env)
 		if err != nil {
-			return 0, fmt.Errorf("bb: %s: %w", LevelEnv, err)
+			return 0, fmt.Errorf("tfx: %s: %w", LevelEnv, err)
 		}
 		return l, nil
 	}
@@ -257,7 +257,7 @@ func keys(set map[string]config.KeyList) (keymap.Map, config.Problems) {
 }
 
 // actionKeys are the mistakes in the keys of [[actions]]: a key no key
-// press is read as, and a key a pane already reads, for an action of bb's
+// press is read as, and a key a pane already reads, for an action of tfx's
 // or an earlier one of the file.
 func actionKeys(as []config.Action, km keymap.Map) config.Problems {
 	var ps config.Problems

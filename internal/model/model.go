@@ -1,6 +1,6 @@
 // Package model holds the values passed between packages: a directory's
 // entries as they were read, and the volume they are on. It has no
-// behavior and imports nothing of bb's, so every layer can use it.
+// behavior and imports nothing of tfx's, so every layer can use it.
 package model
 
 import (

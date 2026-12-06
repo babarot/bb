@@ -14,7 +14,7 @@ import (
 // theirs: the file, line and column, what is wrong, and the line with the
 // mistake marked.
 //
-//	~/.config/bb/config.toml:14:9: keys.delete: "shift+d" is never read; a shifted character arrives as itself; write "D"
+//	~/.config/tfx/config.toml:14:9: keys.delete: "shift+d" is never read; a shifted character arrives as itself; write "D"
 //	   |
 //	14 | delete = ["shift+d"]
 //	   |          ^~~~~~~~~
@@ -37,7 +37,7 @@ type Problem struct {
 	// AtKey marks the key rather than its value, as for a key that is not
 	// a setting.
 	AtKey bool
-	// Warn marks what is likely not what was meant but does not stop bb,
+	// Warn marks what is likely not what was meant but does not stop tfx,
 	// rather than a mistake that does.
 	Warn bool
 	// Line and Col place the mistake when the file says where it is

@@ -5,7 +5,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/tfx/internal/model"
 )
 
 // networkTypes are the file systems of /proc/self/mountinfo that are

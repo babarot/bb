@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/babarot/bb/internal/archive"
-	"github.com/babarot/bb/internal/engine"
-	bbfs "github.com/babarot/bb/internal/fs"
-	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/tfx/internal/archive"
+	"github.com/babarot/tfx/internal/engine"
+	bbfs "github.com/babarot/tfx/internal/fs"
+	"github.com/babarot/tfx/internal/model"
 )
 
 // archiveFS is the disk, with the inside of a zip (a path with

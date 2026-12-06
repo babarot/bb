@@ -1,4 +1,4 @@
-// Package logging makes the logger bb writes its log file with: JSON lines
+// Package logging makes the logger tfx writes its log file with: JSON lines
 // through log/slog, to a file under the state directory, never to the
 // terminal the TUI draws on.
 //
@@ -21,7 +21,7 @@ import (
 // Attribute keys every package uses, so a log line can be searched by them.
 const (
 	// KeyRun is the run's ID, made at each start. It is also part of the
-	// names of the temporary files bb writes, so a file left by an earlier
+	// names of the temporary files tfx writes, so a file left by an earlier
 	// run is never taken for one of this run's.
 	KeyRun     = "run"
 	KeyVersion = "version"
@@ -50,8 +50,8 @@ const (
 	DefaultKeep    = 3
 )
 
-// DefaultPath is where the log file goes: $XDG_STATE_HOME/bb/logs, or
-// ~/.local/state/bb/logs.
+// DefaultPath is where the log file goes: $XDG_STATE_HOME/tfx/logs, or
+// ~/.local/state/tfx/logs.
 func DefaultPath() string {
 	dir := os.Getenv("XDG_STATE_HOME")
 	if dir == "" {
@@ -61,7 +61,7 @@ func DefaultPath() string {
 		}
 		dir = filepath.Join(home, ".local", "state")
 	}
-	return filepath.Join(dir, "bb", "logs", "bb.log")
+	return filepath.Join(dir, "tfx", "logs", "tfx.log")
 }
 
 // ParseLevel reads a level as written in the config file or the

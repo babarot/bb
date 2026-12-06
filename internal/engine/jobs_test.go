@@ -18,10 +18,10 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/babarot/bb/internal/engine"
-	bbfs "github.com/babarot/bb/internal/fs"
-	"github.com/babarot/bb/internal/model"
-	"github.com/babarot/bb/internal/policy"
+	"github.com/babarot/tfx/internal/engine"
+	bbfs "github.com/babarot/tfx/internal/fs"
+	"github.com/babarot/tfx/internal/model"
+	"github.com/babarot/tfx/internal/policy"
 )
 
 // disk is the real disk, with what a test needs to make it fail: a volume
@@ -772,9 +772,9 @@ func TestMoveKeepsADirectoryWithContentAttributes(t *testing.T) {
 		src, dst := dirs(t)
 		write(t, filepath.Join(src, "d", "a"), "a")
 		write(t, filepath.Join(dst, "d", "b"), "b")
-		name := "user.bb.test"
+		name := "user.tfx.test"
 		if runtime.GOOS == "darwin" {
-			name = "org.example.bb"
+			name = "org.example.tfx"
 		}
 		if err := unix.Setxattr(filepath.Join(src, "d"), name, []byte("v"), 0); err != nil {
 			t.Skip("no extended attributes here:", err)
@@ -797,9 +797,9 @@ func TestMoveAcrossVolumesDeletesOnlyWhatWasCopied(t *testing.T) {
 	src, dst := dirs(t)
 	write(t, filepath.Join(src, "a"), "a")
 	write(t, filepath.Join(src, "b"), "b")
-	name := "user.bb.test"
+	name := "user.tfx.test"
 	if runtime.GOOS == "darwin" {
-		name = "org.example.bb"
+		name = "org.example.tfx"
 	}
 	d := &disk{crossDevice: src}
 	xattrs := true

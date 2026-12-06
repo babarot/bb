@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/tfx/internal/model"
 )
 
 // Every entry read agrees with what Lstat says of it, in name order, for

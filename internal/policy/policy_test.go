@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/tfx/internal/model"
 )
 
 func TestRename(t *testing.T) {

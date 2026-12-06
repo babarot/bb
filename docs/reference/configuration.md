@@ -2,9 +2,9 @@
 
 # Configuration
 
-bb reads `$XDG_CONFIG_HOME/bb/config.toml` (`~/.config/bb/config.toml`). It writes the file on the first run with no setting in it: a setting left out takes its default. `bb config reference` prints every setting at its default.
+tfx reads `$XDG_CONFIG_HOME/tfx/config.toml` (`~/.config/tfx/config.toml`). It writes the file on the first run with no setting in it: a setting left out takes its default. `tfx config reference` prints every setting at its default.
 
-A mistake stops bb with where it is, as `file:line:col`, and the line marked.
+A mistake stops tfx with where it is, as `file:line:col`, and the line marked.
 
 ## [preview]
 
@@ -30,11 +30,11 @@ Put each tab's number before its name: the keys of tab_1 to tab_9 (1 to 9) show 
 
 one of `current`, `home`, `start` · Default: `"current"`
 
-The directory a new tab opens: "current" that of the tab shown, "home" the home directory, "start" the one bb started in.
+The directory a new tab opens: "current" that of the tab shown, "home" the home directory, "start" the one tfx started in.
 
 ## [trash]
 
-Sending files to the trash. bb runs a command for it, since the trash works differently on each system and for each person: gomi, trash-cli's trash-put, macOS's trash.
+Sending files to the trash. tfx runs a command for it, since the trash works differently on each system and for each person: gomi, trash-cli's trash-put, macOS's trash.
 
 ### trash.command
 
@@ -54,7 +54,7 @@ A migemo dictionary, so that a search typed in romaji finds Japanese names, or "
 
 ## [theme]
 
-The colors. bb uses the theme's colors alone, not LS_COLORS, so a file looks the same on every terminal.
+The colors. tfx uses the theme's colors alone, not LS_COLORS, so a file looks the same on every terminal.
 
 ### theme.dark
 
@@ -70,13 +70,13 @@ The theme on a light terminal background.
 
 ## [log]
 
-The log file, under $XDG_STATE_HOME/bb/logs (~/.local/state/bb/logs). It names the files each operation acted on, so read it before you paste it anywhere.
+The log file, under $XDG_STATE_HOME/tfx/logs (~/.local/state/tfx/logs). It names the files each operation acted on, so read it before you paste it anywhere.
 
 ### log.level
 
 one of `debug`, `info`, `warn`, `error` · Default: `"info"`
 
-What is written to the log file. --debug and BB_LOG_LEVEL win over it.
+What is written to the log file. --debug and TFX_LOG_LEVEL win over it.
 
 ## [[actions]]
 

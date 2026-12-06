@@ -1,4 +1,4 @@
-module github.com/babarot/bb
+module github.com/babarot/tfx
 
 go 1.26.6
 

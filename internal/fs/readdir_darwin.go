@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/tfx/internal/model"
 )
 
 // The attributes getattrlistbulk(2) is asked for, from sys/attr.h. They

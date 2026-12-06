@@ -11,9 +11,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/babarot/bb/internal/model"
-	"github.com/babarot/bb/internal/policy"
-	"github.com/babarot/bb/internal/tui/keymap"
+	"github.com/babarot/tfx/internal/model"
+	"github.com/babarot/tfx/internal/policy"
+	"github.com/babarot/tfx/internal/tui/keymap"
 )
 
 // screen is the screen as text, line by line.
@@ -138,7 +138,7 @@ func TestRename(t *testing.T) {
 		press(m, k)
 	}
 	press(m, "enter")
-	if want := [3]string{"/home/me/src/bb", "\u304b\u3099\u304d\u3099.txt", "new.txt"}; len(f.renames) != 1 || f.renames[0] != want {
+	if want := [3]string{"/home/me/src/tfx", "\u304b\u3099\u304d\u3099.txt", "new.txt"}; len(f.renames) != 1 || f.renames[0] != want {
 		t.Fatalf("renames = %q", f.renames)
 	}
 	if m.pop != nil {
@@ -254,7 +254,7 @@ func TestClickRows(t *testing.T) {
 	x++
 	click(m, x, y)
 	click(m, x, y)
-	if f.last(leftView) != "/home/me/src/bb/src" {
+	if f.last(leftView) != "/home/me/src/tfx/src" {
 		t.Errorf("a double click did not open src: %q", f.last(leftView))
 	}
 	// Two clicks too far apart do not.

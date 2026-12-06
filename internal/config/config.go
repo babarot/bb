@@ -1,8 +1,8 @@
-// Package config reads bb's config file, $XDG_CONFIG_HOME/bb/config.toml,
+// Package config reads tfx's config file, $XDG_CONFIG_HOME/tfx/config.toml,
 // and reports every mistake in it where it is, as file:line:col with the
-// line marked, rather than starting with a setting bb did not read.
+// line marked, rather than starting with a setting tfx did not read.
 //
-// The file follows one shape: a table for each part of bb, snake_case
+// The file follows one shape: a table for each part of tfx, snake_case
 // names, "off" to turn a thing off, and never 0 or "" for "the default".
 package config
 
@@ -20,8 +20,8 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/babarot/bb/internal/near"
-	"github.com/babarot/bb/internal/theme"
+	"github.com/babarot/tfx/internal/near"
+	"github.com/babarot/tfx/internal/theme"
 )
 
 // File is the config file, every setting at its default where the file
@@ -50,7 +50,7 @@ type Tabs struct {
 	// ShowNumbers puts each tab's number before its name.
 	ShowNumbers bool `toml:"show_numbers"`
 	// NewDir is the directory a new tab opens: "current" (the tab shown),
-	// "home" or "start" (where bb started).
+	// "home" or "start" (where tfx started).
 	NewDir string `toml:"new_dir"`
 }
 
@@ -121,14 +121,14 @@ func Default() File {
 	}
 }
 
-// Path is where the config file is: $XDG_CONFIG_HOME/bb/config.toml, or
-// ~/.config/bb/config.toml.
+// Path is where the config file is: $XDG_CONFIG_HOME/tfx/config.toml, or
+// ~/.config/tfx/config.toml.
 func Path() string {
 	dir := os.Getenv("XDG_CONFIG_HOME")
 	if dir == "" {
 		dir = filepath.Join(homeDir(), ".config")
 	}
-	return filepath.Join(dir, "bb", "config.toml")
+	return filepath.Join(dir, "tfx", "config.toml")
 }
 
 func homeDir() string {
@@ -138,12 +138,12 @@ func homeDir() string {
 	return "."
 }
 
-// Template is what bb writes as the config file on the first run: no
+// Template is what tfx writes as the config file on the first run: no
 // setting, only where to find them, so that every setting follows its
 // default until it is written.
-const Template = `# bb settings. Only what you change goes here: a setting left out takes
+const Template = `# tfx settings. Only what you change goes here: a setting left out takes
 # its default, and follows it when a later version changes it.
-# bb config reference prints every setting with what it does.
+# tfx config reference prints every setting with what it does.
 `
 
 // WriteTemplate writes Template at path, unless a file is there.

@@ -8,7 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/babarot/bb/internal/engine"
+	"github.com/babarot/tfx/internal/engine"
 )
 
 // A job's speed is measured from its events and the ticks while it runs,

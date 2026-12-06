@@ -8,7 +8,7 @@ Accepted
 
 A directory on a network share takes long to read the first time. Showing names before sizes and dates helps only where reading names is much faster than reading everything.
 
-On a macOS SMB share with 5,000 entries, a first read took 4.5 seconds with `getattrlistbulk`, which reads names, kinds, sizes and dates together; 4.5 seconds for names alone; and 32.7 seconds with one `Lstat` per entry. Later reads took under 0.02 seconds each way. On Linux, bb reads names, then calls `Lstat` once per entry.
+On a macOS SMB share with 5,000 entries, a first read took 4.5 seconds with `getattrlistbulk`, which reads names, kinds, sizes and dates together; 4.5 seconds for names alone; and 32.7 seconds with one `Lstat` per entry. Later reads took under 0.02 seconds each way. On Linux, tfx reads names, then calls `Lstat` once per entry.
 
 ## Decision
 

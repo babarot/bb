@@ -8,7 +8,7 @@ Accepted
 
 On NFS and SMB, a rename can take effect on the server while its reply is lost, so the client gets an error for a step that happened. A job that cleans up after such an error (undoing a swap, removing what it set aside) or tries the step again can act on files that are no longer where it believes, and remove the wrong one.
 
-A copy also takes long and passes through many states, so a job resumed after bb exits cannot easily be known to be right.
+A copy also takes long and passes through many states, so a job resumed after tfx exits cannot easily be known to be right.
 
 ## Decision
 
@@ -17,8 +17,8 @@ A copy also takes long and passes through many states, so a job resumed after bb
 - The one exception is removing an overwritten destination once it matched what the user saw: when that fails, or its outcome is not known, the job says the name the file may still be under and goes on, since only that file is affected and it was meant to go.
 - A job the user stops ends at the next step boundary and removes its temporary file; a commit already started is waited for. A file written to its temporary name and not yet committed is removed. A stopped job is not tried again.
 - Retrying a failed job runs only its failed steps, and decides each again from the files as they are now.
-- Jobs are not resumed at the next start. Temporary and set-aside names (`.bb-tmp-`, `.bb-old-`) left by another run are marked in the listing as left by bb, and the user decides what to do with them. The temporary files the running bb is writing are hidden.
-- Quitting while jobs run asks first. On quit, bb waits a bounded time for jobs to stop and remove their temporary files.
+- Jobs are not resumed at the next start. Temporary and set-aside names (`.tfx-tmp-`, `.tfx-old-`) left by another run are marked in the listing as left by tfx, and the user decides what to do with them. The temporary files the running tfx is writing are hidden.
+- Quitting while jobs run asks first. On quit, tfx waits a bounded time for jobs to stop and remove their temporary files.
 
 [jobs_test.go](../../internal/engine/jobs_test.go) holds these rules, including a swap whose outcome is not known, which removes nothing.
 

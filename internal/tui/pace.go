@@ -5,7 +5,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/babarot/bb/internal/engine"
+	"github.com/babarot/tfx/internal/engine"
 )
 
 // The pace of a job, as the job list shows it: how fast it goes and the

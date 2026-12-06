@@ -12,7 +12,7 @@ When no trash is set, a delete key could quietly fall back to deleting for good,
 
 ## Decision
 
-- bb has no trash of its own and names no trash tool in its code. `command` under `[trash]` in the config file is the program and its arguments; `{paths}` there is replaced by the paths to trash, each as its own argument. The command is run as [ADR-014](014-commands-run-without-a-shell.md) says.
+- tfx has no trash of its own and names no trash tool in its code. `command` under `[trash]` in the config file is the program and its arguments; `{paths}` there is replaced by the paths to trash, each as its own argument. The command is run as [ADR-014](014-commands-run-without-a-shell.md) says.
 - The paths are given to the command at once, split into several runs only where they pass the system's limit on the length of arguments.
 - A run that succeeds while a file is still at its path is a failure for that file.
 - When no trash command is set, trashing is refused with the reason. It never falls back to deleting for good, which is a separate action that asks first ([ADR-007](007-deleting-for-good-follows-no-link.md), [ADR-012](012-a-write-that-cannot-be-undone-takes-a-key-not-a-click.md)).
@@ -21,10 +21,10 @@ When no trash is set, a delete key could quietly fall back to deleting for good,
 
 ## Alternatives
 
-- Building gomi, or a trash of bb's own, into bb. It ties bb to one way of keeping a trash.
+- Building gomi, or a trash of tfx's own, into tfx. It ties tfx to one way of keeping a trash.
 - Deleting for good when no trash is set. A user who has not set one loses files with the key they expected to be safe.
 
 ## Consequences
 
 - A new user has to set a trash command before the trash works.
-- bb cannot tell what a trash command did with a file beyond whether it is still at its path; restoring from the trash is the tool's business.
+- tfx cannot tell what a trash command did with a file beyond whether it is still at its path; restoring from the trash is the tool's business.

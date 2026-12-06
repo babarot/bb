@@ -19,7 +19,7 @@ import (
 
 	_ "golang.org/x/image/webp"
 
-	"github.com/babarot/bb/internal/name"
+	"github.com/babarot/tfx/internal/name"
 )
 
 // Kind is what a file's head says it is.

@@ -8,7 +8,7 @@ import (
 
 // No path leads out of Root.
 func TestReal(t *testing.T) {
-	f := FS{Root: "/tmp/bb-demo-x"}
+	f := FS{Root: "/tmp/tfx-demo-x"}
 	for _, p := range []string{Home + "/../../etc/passwd", Home + "/a/../../..", "../x", "/etc", "", Home, Home + "/src/./garden"} {
 		r := f.real(p)
 		if r != f.Root && !strings.HasPrefix(r, f.Root+"/") {

@@ -6,8 +6,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/babarot/bb/internal/migemo"
-	"github.com/babarot/bb/internal/tui/keymap"
+	"github.com/babarot/tfx/internal/migemo"
+	"github.com/babarot/tfx/internal/tui/keymap"
 )
 
 // Searching moves the cursor of the active pane to the next name that has

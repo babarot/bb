@@ -3,7 +3,7 @@ package tui
 import (
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/babarot/bb/internal/logging"
+	"github.com/babarot/tfx/internal/logging"
 )
 
 // Layout is where the screen is split, as shares, so that it keeps its

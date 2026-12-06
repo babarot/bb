@@ -22,5 +22,5 @@ File managers often color names by `LS_COLORS`. That makes the screen depend on 
 
 ## Consequences
 
-- A user who has tuned `LS_COLORS` does not see it in bb.
+- A user who has tuned `LS_COLORS` does not see it in tfx.
 - A new color is added to every theme, not written where it is used.

@@ -9,8 +9,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/babarot/bb/internal/model"
-	"github.com/babarot/bb/internal/tui/keymap"
+	"github.com/babarot/tfx/internal/model"
+	"github.com/babarot/tfx/internal/tui/keymap"
 )
 
 // The parent row is no entry: with the cursor on it and nothing marked,
@@ -84,8 +84,8 @@ func TestParentRowGoesUp(t *testing.T) {
 	if f.last(leftView) != "/home/me/src" {
 		t.Fatalf("enter on the parent row opened %q", f.last(leftView))
 	}
-	result(m, f, leftView, dir("bb"), dir("other"))
-	if got := cursorName(m, 0); got != "bb" {
+	result(m, f, leftView, dir("tfx"), dir("other"))
+	if got := cursorName(m, 0); got != "tfx" {
 		t.Errorf("back up, the cursor is on %q", got)
 	}
 

@@ -1,10 +1,10 @@
-// bb is a two-pane file manager for the terminal.
+// tfx is a two-pane file manager for the terminal.
 package main
 
 import (
 	"os"
 
-	"github.com/babarot/bb/internal/app"
+	"github.com/babarot/tfx/internal/app"
 )
 
 func main() {

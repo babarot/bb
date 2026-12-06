@@ -13,11 +13,11 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/babarot/bb/internal/logging"
-	"github.com/babarot/bb/internal/model"
-	"github.com/babarot/bb/internal/name"
-	"github.com/babarot/bb/internal/theme"
-	"github.com/babarot/bb/internal/tui/statusline"
+	"github.com/babarot/tfx/internal/logging"
+	"github.com/babarot/tfx/internal/model"
+	"github.com/babarot/tfx/internal/name"
+	"github.com/babarot/tfx/internal/theme"
+	"github.com/babarot/tfx/internal/tui/statusline"
 )
 
 // The screen is, from the top: the header with the two panes' paths, the
@@ -348,7 +348,7 @@ func (m *Model) drawRow(p *tab, active bool, at int, c columns, w int) line {
 	if r.gone || r.left {
 		tag := " (gone)"
 		if r.left {
-			tag = " (left by bb)"
+			tag = " (left by tfx)"
 		}
 		n := ansi.Truncate(shown, max(c.name-len(tag), 1), "…")
 		l.add(on(m.st.dim), n)

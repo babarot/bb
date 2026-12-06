@@ -14,10 +14,10 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/babarot/bb/internal/engine"
-	"github.com/babarot/bb/internal/model"
-	"github.com/babarot/bb/internal/name"
-	"github.com/babarot/bb/internal/policy"
+	"github.com/babarot/tfx/internal/engine"
+	"github.com/babarot/tfx/internal/model"
+	"github.com/babarot/tfx/internal/name"
+	"github.com/babarot/tfx/internal/policy"
 )
 
 // The file operations, as the screen starts and follows them: each runs as
@@ -628,14 +628,14 @@ func (m *Model) mkdir(p *tab) {
 	m.openPopup(&mkdirPopup{pane: p, text: newInput("")})
 }
 
-// leftByBB reports whether n is a name bb gives a file it writes for a
+// leftByBB reports whether n is a name tfx gives a file it writes for a
 // moment, or one it replaces: a pane showing one marks it as left behind,
 // since the files this run is writing are not shown.
 func leftByBB(n string) bool {
 	return strings.HasPrefix(n, engine.TempPrefix) || strings.HasPrefix(n, engine.OldPrefix)
 }
 
-// sayLeft tells, once for each directory, of the files a bb left in p's:
+// sayLeft tells, once for each directory, of the files a tfx left in p's:
 // the user decides whether to delete them. On a volume where a name is
 // taken with an empty file before it is given, an empty file or directory
 // under a real name may be left too.
@@ -644,7 +644,7 @@ func (m *Model) sayLeft(p *tab) {
 		return
 	}
 	m.leftSaid[p.path] = true
-	m.line.Say(m.now(), "files left by a stopped bb are marked: delete them if not needed (on some volumes it may also leave an empty file or directory under a real name)")
+	m.line.Say(m.now(), "files left by a stopped tfx are marked: delete them if not needed (on some volumes it may also leave an empty file or directory under a real name)")
 }
 
 // The width of the job list: a share of the screen, kept between a least

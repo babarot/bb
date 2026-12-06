@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/tfx/internal/model"
 )
 
 // mountTable is a mount table with a volume of every kind.
@@ -130,10 +130,10 @@ func TestDrivesGo(t *testing.T) {
 func TestDrivesPlaces(t *testing.T) {
 	m, _, saved := drives(t, "/home/me/src")
 	press(m, "L", "a")
-	if want := []string{"/home/me/src", "/home/me/src/bb"}; !slices.Equal(m.places, want) || len(*saved) != 1 || !slices.Equal((*saved)[0], want) {
+	if want := []string{"/home/me/src", "/home/me/src/tfx"}; !slices.Equal(m.places, want) || len(*saved) != 1 || !slices.Equal((*saved)[0], want) {
 		t.Fatalf("added: %v, saved %v", m.places, *saved)
 	}
-	if r := chosen(t, m); r.place != "/home/me/src/bb" {
+	if r := chosen(t, m); r.place != "/home/me/src/tfx" {
 		t.Errorf("the cursor is on %+v; want the place added", r)
 	}
 	s := screen(m)
@@ -145,7 +145,7 @@ func TestDrivesPlaces(t *testing.T) {
 		t.Errorf("added twice: %v", m.places)
 	}
 	press(m, "up", "d")
-	if want := []string{"/home/me/src/bb"}; !slices.Equal(m.places, want) || len(*saved) != 2 || !slices.Equal((*saved)[1], want) {
+	if want := []string{"/home/me/src/tfx"}; !slices.Equal(m.places, want) || len(*saved) != 2 || !slices.Equal((*saved)[1], want) {
 		t.Errorf("removed: %v, saved %v", m.places, *saved)
 	}
 	press(m, "d")

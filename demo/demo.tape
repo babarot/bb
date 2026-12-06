@@ -1,4 +1,4 @@
-# The README's recording of bb, run on the made-up home directory of
+# The README's recording of tfx, run on the made-up home directory of
 # ./demo. Record it from the top of the repository:
 #
 #   vhs demo/demo.tape
@@ -16,7 +16,7 @@ Set TypingSpeed 80ms
 Set Theme "Catppuccin Mocha"
 
 Hide
-Type "go build -o /tmp/bb-demo ./demo && clear && /tmp/bb-demo"
+Type "go build -o /tmp/tfx-demo ./demo && clear && /tmp/tfx-demo"
 Enter
 Sleep 4s
 Show

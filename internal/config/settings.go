@@ -5,12 +5,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/babarot/bb/internal/near"
-	"github.com/babarot/bb/internal/theme"
+	"github.com/babarot/tfx/internal/near"
+	"github.com/babarot/tfx/internal/theme"
 )
 
 // The settings are defined once, here: the checks of each value, the text
-// bb config reference prints and the reference page are made from this
+// tfx config reference prints and the reference page are made from this
 // table. The file is decoded into the doc struct, and a test keeps the
 // table and doc's toml tags one to one.
 //
@@ -112,16 +112,16 @@ const Paths = "{paths}"
 // Off turns off a setting that takes a path.
 const Off = "off"
 
-// Log levels, as the file and BB_LOG_LEVEL write them.
+// Log levels, as the file and TFX_LOG_LEVEL write them.
 var logLevels = []string{"debug", "info", "warn", "error"}
 
 var tables = []table{
 	{"preview", "The preview of the file under the cursor."},
 	{"tabs", "The tabs of each pane, above it: up to nine, each a directory of its own with its own cursor and marks."},
-	{"trash", "Sending files to the trash. bb runs a command for it, since the trash works differently on each system and for each person: gomi, trash-cli's trash-put, macOS's trash."},
+	{"trash", "Sending files to the trash. tfx runs a command for it, since the trash works differently on each system and for each person: gomi, trash-cli's trash-put, macOS's trash."},
 	{"search", "Searching the names in a pane as they are typed."},
-	{"theme", "The colors. bb uses the theme's colors alone, not LS_COLORS, so a file looks the same on every terminal."},
-	{"log", "The log file, under $XDG_STATE_HOME/bb/logs (~/.local/state/bb/logs). It names the files each operation acted on, so read it before you paste it anywhere."},
+	{"theme", "The colors. tfx uses the theme's colors alone, not LS_COLORS, so a file looks the same on every terminal."},
+	{"log", "The log file, under $XDG_STATE_HOME/tfx/logs (~/.local/state/tfx/logs). It names the files each operation acted on, so read it before you paste it anywhere."},
 }
 
 var settings = []setting{
@@ -130,7 +130,7 @@ var settings = []setting{
 	{Key: "tabs.show_numbers", Kind: boolKind{}, Value: func(f File) any { return f.Tabs.ShowNumbers },
 		Doc: `Put each tab's number before its name: the keys of tab_1 to tab_9 (1 to 9) show the tab of that number.`},
 	{Key: "tabs.new_dir", Kind: enumKind{[]string{"current", "home", "start"}}, Value: func(f File) any { return f.Tabs.NewDir },
-		Doc: `The directory a new tab opens: "current" that of the tab shown, "home" the home directory, "start" the one bb started in.`},
+		Doc: `The directory a new tab opens: "current" that of the tab shown, "home" the home directory, "start" the one tfx started in.`},
 	{Key: "trash.command", Kind: commandKind{}, Value: func(f File) any { return f.Trash.Command }, Example: `["gomi", "{paths}"]`,
 		Doc: `The command that sends files to the trash, and its arguments. {paths} becomes the paths, one argument each. It is run without a shell. With none set, the trash key does nothing but say so: deleting instead could not be undone.`},
 	{Key: "search.migemo_dict", Kind: offPathKind{}, Value: func(f File) any { return f.Search.MigemoDict },
@@ -140,7 +140,7 @@ var settings = []setting{
 	{Key: "theme.light", Kind: enumKind{theme.Names()}, Value: func(f File) any { return f.Theme.Light },
 		Doc: `The theme on a light terminal background.`},
 	{Key: "log.level", Kind: enumKind{logLevels}, Value: func(f File) any { return f.Log.Level },
-		Doc: `What is written to the log file. --debug and BB_LOG_LEVEL win over it.`},
+		Doc: `What is written to the log file. --debug and TFX_LOG_LEVEL win over it.`},
 }
 
 // checkSettings checks every setting of f against its kind.
@@ -153,7 +153,7 @@ func checkSettings(f File) Problems {
 }
 
 // Manual is every setting at its default, commented out, with what it
-// does: what bb config reference prints, to copy a setting from. keys is
+// does: what tfx config reference prints, to copy a setting from. keys is
 // the [keys] part, which the keymap knows.
 func Manual(keys string) string {
 	def := Default()
@@ -178,8 +178,8 @@ func Manual(keys string) string {
 	return b.String()
 }
 
-const manualHead = `# Every setting of bb at its default, commented out. Copy what you want
-# to change into ~/.config/bb/config.toml and change it there: a setting
+const manualHead = `# Every setting of tfx at its default, commented out. Copy what you want
+# to change into ~/.config/tfx/config.toml and change it there: a setting
 # left out takes its default, and follows it when a later version changes
 # it.
 `
@@ -274,9 +274,9 @@ const referenceHead = `<!-- Made from internal/config/settings.go and internal/t
 
 # Configuration
 
-bb reads ` + "`$XDG_CONFIG_HOME/bb/config.toml`" + ` (` + "`~/.config/bb/config.toml`" + `). It writes the file on the first run with no setting in it: a setting left out takes its default. ` + "`bb config reference`" + ` prints every setting at its default.
+tfx reads ` + "`$XDG_CONFIG_HOME/tfx/config.toml`" + ` (` + "`~/.config/tfx/config.toml`" + `). It writes the file on the first run with no setting in it: a setting left out takes its default. ` + "`tfx config reference`" + ` prints every setting at its default.
 
-A mistake stops bb with where it is, as ` + "`file:line:col`" + `, and the line marked.
+A mistake stops tfx with where it is, as ` + "`file:line:col`" + `, and the line marked.
 `
 
 // commented is text with each line commented out.

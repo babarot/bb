@@ -17,8 +17,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/ansi/kitty"
 
-	"github.com/babarot/bb/internal/engine"
-	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/tfx/internal/engine"
+	"github.com/babarot/tfx/internal/model"
 )
 
 func init() { previewDelay = 0 }
@@ -64,9 +64,9 @@ func previewed(t *testing.T, opts ...startOpt) (*Model, *fakeEngine) {
 	t.Helper()
 	m, f := loaded(t, opts...)
 	f.files = map[string][]byte{
-		"/home/me/src/bb/README.md": []byte("# bb\n\nA two-pane file manager.\n\n```go\nfunc main() {}\n```\n"),
-		"/home/me/src/bb/build.sh":  []byte("#!/bin/sh\necho \"\x1b[2Jcleared\"\n"),
-		"/home/me/src/bb/がぎ.txt":  {0, 1, 2, 'a', 0xff}, // NFD, as on the disk
+		"/home/me/src/tfx/README.md": []byte("# tfx\n\nA two-pane file manager.\n\n```go\nfunc main() {}\n```\n"),
+		"/home/me/src/tfx/build.sh":  []byte("#!/bin/sh\necho \"\x1b[2Jcleared\"\n"),
+		"/home/me/src/tfx/がぎ.txt":  {0, 1, 2, 'a', 0xff}, // NFD, as on the disk
 	}
 	press(m, "v", "G", "k", "k", "k")
 	settle(m)
@@ -76,7 +76,7 @@ func previewed(t *testing.T, opts ...startOpt) (*Model, *fakeEngine) {
 func TestPreview(t *testing.T) {
 	m, _ := previewed(t)
 	s := screen(m)
-	for _, want := range []string{"README.md ─", "# bb", "A two-pane file manager.", "func main() {}"} {
+	for _, want := range []string{"README.md ─", "# tfx", "A two-pane file manager.", "func main() {}"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("%q not shown:\n%s", want, s)
 		}
@@ -86,7 +86,7 @@ func TestPreview(t *testing.T) {
 		t.Error("cells in the terminal's colors")
 	}
 	// The preview takes the other pane's place; the active pane stays.
-	if strings.Count(s, "╭ ~/src/bb") != 1 {
+	if strings.Count(s, "╭ ~/src/tfx") != 1 {
 		t.Errorf("the other pane is still drawn:\n%s", s)
 	}
 	// A file cannot drive the terminal through the preview.
@@ -115,7 +115,7 @@ func TestPreview(t *testing.T) {
 // A preview read for a file the cursor has left is not shown.
 func TestPreviewDropsAStaleRead(t *testing.T) {
 	m, f := loaded(t)
-	f.files = map[string][]byte{"/home/me/src/bb/README.md": []byte("readme"), "/home/me/src/bb/build.sh": []byte("build")}
+	f.files = map[string][]byte{"/home/me/src/tfx/README.md": []byte("readme"), "/home/me/src/tfx/build.sh": []byte("build")}
 	press(m, "v", "G", "k", "k", "k")
 	stale := m.syncPreview() // reads README.md
 	press(m, "k", "k", "k", "k")
@@ -151,7 +151,7 @@ func TestViewer(t *testing.T) {
 	for i := range 100 {
 		text.WriteString("line " + string(rune('a'+i%26)) + "\n")
 	}
-	f.files = map[string][]byte{"/home/me/src/bb/README.md": []byte(text.String())}
+	f.files = map[string][]byte{"/home/me/src/tfx/README.md": []byte(text.String())}
 	press(m, "G", "k", "k", "k", "enter")
 	settle(m)
 	if m.view == nil || !strings.Contains(screen(m), "line a") {
@@ -188,7 +188,7 @@ func TestKittyImages(t *testing.T) {
 	if !m.kitty {
 		t.Fatal("the answer was not taken")
 	}
-	f.files = map[string][]byte{"/home/me/src/bb/photo.heic": pngData(t, 200, 100)}
+	f.files = map[string][]byte{"/home/me/src/tfx/photo.heic": pngData(t, 200, 100)}
 	press(m, "v", "G", "k", "k", "k", "k")
 	settle(m)
 	if len(sent) != 1 || !strings.HasPrefix(sent[0], "\x1b_G") || !strings.Contains(sent[0], "a=T") {
@@ -217,7 +217,7 @@ func TestKittyImages(t *testing.T) {
 	if len(sent) != 4 || !strings.Contains(sent[3], "a=d") {
 		t.Errorf("not taken away: %q", short(sent))
 	}
-	// The viewer's image goes when it closes, and the preview's when bb
+	// The viewer's image goes when it closes, and the preview's when tfx
 	// quits.
 	press(m, "j", "enter")
 	settle(m)
@@ -237,7 +237,7 @@ func TestKittyImages(t *testing.T) {
 // Without the kitty protocol an image is drawn with half blocks.
 func TestHalfBlockImages(t *testing.T) {
 	m, f := loaded(t)
-	f.files = map[string][]byte{"/home/me/src/bb/photo.heic": pngData(t, 200, 100)}
+	f.files = map[string][]byte{"/home/me/src/tfx/photo.heic": pngData(t, 200, 100)}
 	press(m, "v", "G", "k", "k", "k", "k")
 	settle(m)
 	if r := m.render(); !strings.Contains(r, "▀") || strings.Contains(r, "\x1b_G") {
@@ -262,7 +262,7 @@ func TestPreviewMouse(t *testing.T) {
 	for i := range 100 {
 		text.WriteString("line " + strconv.Itoa(i) + "\n")
 	}
-	f.files = map[string][]byte{"/home/me/src/bb/README.md": []byte(text.String())}
+	f.files = map[string][]byte{"/home/me/src/tfx/README.md": []byte(text.String())}
 	press(m, "v", "G", "k", "k", "k")
 	settle(m)
 	px, py, pw, ph := m.previewBox()
@@ -296,10 +296,10 @@ func TestPreviewMouse(t *testing.T) {
 // cursor left is stopped.
 func TestPreviewRereadsAndCancels(t *testing.T) {
 	m, f := loaded(t)
-	f.files = map[string][]byte{"/home/me/src/bb/README.md": []byte("old")}
+	f.files = map[string][]byte{"/home/me/src/tfx/README.md": []byte("old")}
 	press(m, "v", "G", "k", "k", "k")
 	settle(m)
-	f.files["/home/me/src/bb/README.md"] = []byte("new")
+	f.files["/home/me/src/tfx/README.md"] = []byte("new")
 	entries := fixture()
 	for i := range entries {
 		if entries[i].Name == "README.md" {
@@ -347,7 +347,7 @@ func TestImagesFallBack(t *testing.T) {
 	m.gfx = func(string) tea.Cmd { t.Error("sent to the terminal"); return nil }
 	m.Update(uv.KittyGraphicsEvent{Options: kittyOptions(kittyQueryID), Payload: []byte("OK")})
 	m.Update(tea.ColorProfileMsg{}) // a profile other than 24-bit colors
-	f.files = map[string][]byte{"/home/me/src/bb/photo.heic": pngData(t, 200, 100)}
+	f.files = map[string][]byte{"/home/me/src/tfx/photo.heic": pngData(t, 200, 100)}
 	press(m, "v", "G", "k", "k", "k", "k")
 	settle(m)
 	if !strings.Contains(m.render(), "▀") {
@@ -369,7 +369,7 @@ func TestJobListCap(t *testing.T) {
 	m, _ := loaded(t)
 	for i := range 40 {
 		id := uint64(i + 1)
-		m.jobs[id] = engine.Job{ID: id, Spec: engine.JobSpec{Kind: engine.JobCopy, Sources: []string{"/home/me/src/bb/docs"}, Dest: "/tmp"}, State: engine.JobRunning}
+		m.jobs[id] = engine.Job{ID: id, Spec: engine.JobSpec{Kind: engine.JobCopy, Sources: []string{"/home/me/src/tfx/docs"}, Dest: "/tmp"}, State: engine.JobRunning}
 		m.jobOrder = append(m.jobOrder, id)
 	}
 	jl := m.drawJobList()
@@ -382,7 +382,7 @@ func TestJobListCap(t *testing.T) {
 // Closing the viewer while its scrollbar is dragged ends the drag.
 func TestViewerClosedWhileDragged(t *testing.T) {
 	m, f := loaded(t)
-	f.files = map[string][]byte{"/home/me/src/bb/README.md": []byte(strings.Repeat("line\n", 100))}
+	f.files = map[string][]byte{"/home/me/src/tfx/README.md": []byte(strings.Repeat("line\n", 100))}
 	press(m, "G", "k", "k", "k", "enter")
 	settle(m)
 	m.render()

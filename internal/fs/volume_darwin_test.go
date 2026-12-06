@@ -3,7 +3,7 @@ package fs
 import (
 	"testing"
 
-	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/tfx/internal/model"
 )
 
 // A share reached through the data volume is the share, and nothing in it
@@ -12,10 +12,10 @@ func TestDataAliases(t *testing.T) {
 	mounts := withDataAliases([]model.Volume{
 		{MountPoint: "/", FSType: "apfs"},
 		{MountPoint: dataVolume, FSType: "apfs"},
-		{MountPoint: "/Volumes/no-such-share-bb", FSType: "smbfs", Network: true},
+		{MountPoint: "/Volumes/no-such-share-tfx", FSType: "smbfs", Network: true},
 	})
-	v, err := volumeOf(dataVolume+"/Volumes/no-such-share-bb/a", mounts)
-	if err != nil || !v.Network || v.MountPoint != dataVolume+"/Volumes/no-such-share-bb" {
+	v, err := volumeOf(dataVolume+"/Volumes/no-such-share-tfx/a", mounts)
+	if err != nil || !v.Network || v.MountPoint != dataVolume+"/Volumes/no-such-share-tfx" {
 		t.Errorf("%+v %v", v, err)
 	}
 	back := withDataAliases([]model.Volume{{MountPoint: "/", FSType: "apfs"}, {MountPoint: dataVolume + "/Volumes/s", FSType: "smbfs", Network: true}})

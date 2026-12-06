@@ -6,7 +6,7 @@ Accepted
 
 ## Context
 
-bb treats network volumes differently from local disks: they have their own limits on reads ([ADR-003](003-reads-are-limited-per-network-mount.md)), changes on them are polled, and an error there may hide a step that took effect ([ADR-008](008-an-unknown-outcome-is-reported-not-cleaned-up.md)). It has to know which volume a path is on before it reads it.
+tfx treats network volumes differently from local disks: they have their own limits on reads ([ADR-003](003-reads-are-limited-per-network-mount.md)), changes on them are polled, and an error there may hide a step that took effect ([ADR-008](008-an-unknown-outcome-is-reported-not-cleaned-up.md)). It has to know which volume a path is on before it reads it.
 
 Asking the path itself, with statfs, blocks when the mount has stopped answering. Every visit to such a mount then left one more goroutine stuck in that call, with no bound.
 
@@ -14,7 +14,7 @@ Change notifications do not cover network volumes: SMB does not tell a client of
 
 ## Decision
 
-- The volume of a path is looked up in the mount table the kernel already holds: `getfsstat` with `MNT_NOWAIT` on macOS, `/proc/self/mountinfo` on Linux. bb makes no call that asks the mount to decide which volume a path is on.
+- The volume of a path is looked up in the mount table the kernel already holds: `getfsstat` with `MNT_NOWAIT` on macOS, `/proc/self/mountinfo` on Linux. tfx makes no call that asks the mount to decide which volume a path is on.
 - On macOS a volume is a network one when its mount lacks `MNT_LOCAL`, which also catches macFUSE and sshfs. On Linux it is decided by the file system type, from the list in [mountinfo.go](../../internal/fs/mountinfo.go).
 - Symbolic links in a path are followed only while the path is on a local volume, and a mount point is never stat'ed.
 - On macOS each mount point is matched under `/System/Volumes/Data` too, in both directions, since firmlinks give a path two spellings.

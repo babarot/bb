@@ -9,8 +9,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/babarot/bb/internal/logging"
-	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/tfx/internal/logging"
+	"github.com/babarot/tfx/internal/model"
 )
 
 // The list of volumes, which the drives key opens: the volumes mounted, as

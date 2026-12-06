@@ -36,7 +36,7 @@ func (r Record) Attr(key string) (string, bool) {
 }
 
 // Records keeps the latest records written through a logger made with
-// it, so that what the log file has can be read back while bb runs: the log area of the screen shows these
+// it, so that what the log file has can be read back while tfx runs: the log area of the screen shows these
 // records and nothing written for the screen alone.
 // It is safe to use from many goroutines.
 type Records struct {

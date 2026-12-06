@@ -1,10 +1,10 @@
-# bb
+# tfx
 
 A two-pane file manager for the terminal: copy and move between two panes with one key, on local disks and on mounted volumes such as SMB shares.
 
-![bb copying two files between the panes, with a preview of a picture and a second tab](docs/demo.gif)
+![tfx copying two files between the panes, with a preview of a picture and a second tab](docs/demo.gif)
 
-bb is at an early stage.
+tfx is at an early stage.
 
 - Two panes, moved in and between with the keys or the mouse; the border between them can be dragged
 - Up to nine tabs in each pane, each a directory with its own cursor and marks
@@ -20,10 +20,10 @@ bb is at an early stage.
 
 ## Configuration
 
-bb reads `~/.config/bb/config.toml` and stops with the place of any mistake in it. `bb config reference` prints every setting; [docs/reference/configuration.md](docs/reference/configuration.md) describes them.
+tfx reads `~/.config/tfx/config.toml` and stops with the place of any mistake in it. `tfx config reference` prints every setting; [docs/reference/configuration.md](docs/reference/configuration.md) describes them.
 
 ## Development
 
 The tasks are in `mise.toml`: `mise run build`, `mise run test`, `mise run lint`, `mise run vuln`. The layers of the code are in [docs/architecture.md](docs/architecture.md).
 
-The recording above is made with [VHS](https://github.com/charmbracelet/vhs): `vhs demo/demo.tape` runs bb from `demo/` on a made-up home directory, written to a temporary directory with fixed contents and times and removed on quit, and writes `docs/demo.gif`.
+The recording above is made with [VHS](https://github.com/charmbracelet/vhs): `vhs demo/demo.tape` runs tfx from `demo/` on a made-up home directory, written to a temporary directory with fixed contents and times and removed on quit, and writes `docs/demo.gif`.

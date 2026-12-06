@@ -1,6 +1,6 @@
 -- screen --
- bb  <2  3 src   4 docs   5 src  2> [+]  1 bb  [+]                              
-╭ ~/src/bb/src ────────────────── apfs ╮╭ ~/src/bb ────────────────────── apfs ╮
+ tfx  <2  3 src   4 docs  3> [+]         1 tfx  [+]                             
+╭ ~/src/tfx/src ───────────────── apfs ╮╭ ~/src/tfx ───────────────────── apfs ╮
 │   NAME                         SIZE  ││   NAME                         SIZE  │
 │   ..                                ↑││   ..                                ↑│
 │▎  docs/                           - █││▏  docs/                           - █│
@@ -12,21 +12,21 @@
 ╰───────────────────────────────── 1/9 ╯╰───────────────────────────────── 1/9 ╯
                                                    apfs · trash: unset · ? keys 
 -- styles --
-L1 0-4 fg=#96bfff bg=#3b3b52 bold
-L1 4-8 fg=#8888a4 bg=#1e1e2e
-L1 8-15 fg=#e0e4f0 bg=#525270 bold
-L1 15-33 fg=#b0b8d1 bg=#1e1e2e
-L1 33-40 fg=#8888a4 bg=#1e1e2e
-L1 40-46 fg=#e0e4f0 bg=#3b3b52
-L1 46-80 fg=#8888a4 bg=#1e1e2e
+L1 0-5 fg=#96bfff bg=#3b3b52 bold
+L1 5-9 fg=#8888a4 bg=#1e1e2e
+L1 9-16 fg=#e0e4f0 bg=#525270 bold
+L1 16-26 fg=#b0b8d1 bg=#1e1e2e
+L1 26-40 fg=#8888a4 bg=#1e1e2e
+L1 40-47 fg=#e0e4f0 bg=#3b3b52
+L1 47-80 fg=#8888a4 bg=#1e1e2e
 L2 0-2 fg=#96bfff bg=#1e1e2e
-L2 2-15 fg=#d0d6e8 bg=#1e1e2e bold
-L2 15-34 fg=#96bfff bg=#1e1e2e
+L2 2-16 fg=#d0d6e8 bg=#1e1e2e bold
+L2 16-34 fg=#96bfff bg=#1e1e2e
 L2 34-39 fg=#8888a4 bg=#1e1e2e
 L2 39-40 fg=#96bfff bg=#1e1e2e
 L2 40-42 fg=#525270 bg=#1e1e2e
-L2 42-51 fg=#8888a4 bg=#1e1e2e
-L2 51-74 fg=#525270 bg=#1e1e2e
+L2 42-52 fg=#8888a4 bg=#1e1e2e
+L2 52-74 fg=#525270 bg=#1e1e2e
 L2 74-79 fg=#8888a4 bg=#1e1e2e
 L2 79-80 fg=#525270 bg=#1e1e2e
 L3 0-4 fg=#96bfff bg=#1e1e2e

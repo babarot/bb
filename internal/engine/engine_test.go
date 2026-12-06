@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	bbfs "github.com/babarot/bb/internal/fs"
-	"github.com/babarot/bb/internal/model"
-	"github.com/babarot/bb/internal/policy"
+	bbfs "github.com/babarot/tfx/internal/fs"
+	"github.com/babarot/tfx/internal/model"
+	"github.com/babarot/tfx/internal/policy"
 )
 
 // fakeFS is a made-up file system: directories by path, a volume for

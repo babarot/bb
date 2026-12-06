@@ -1,4 +1,4 @@
-// Package recording is what the demo runs bb on: a made-up home directory,
+// Package recording is what the demo runs tfx on: a made-up home directory,
 // written to a directory of its own with fixed contents and times, and a
 // file system that shows it at /home/demo, so that a recording shows the
 // same screen every time and nothing of the machine it was made on.
@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	bbfs "github.com/babarot/bb/internal/fs"
-	"github.com/babarot/bb/internal/model"
+	bbfs "github.com/babarot/tfx/internal/fs"
+	"github.com/babarot/tfx/internal/model"
 )
 
 // Home is where the made-up home directory is shown.

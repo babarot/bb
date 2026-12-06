@@ -6,7 +6,7 @@ Accepted
 
 ## Context
 
-bb works with one key per operation: copying and moving between the panes is what it is for. A confirmation for every write would take that away. Two writes cannot be undone, though: overwriting a file and deleting for good. A stray click, or a click meant for something under a popup, must not do either.
+tfx works with one key per operation: copying and moving between the panes is what it is for. A confirmation for every write would take that away. Two writes cannot be undone, though: overwriting a file and deleting for good. A stray click, or a click meant for something under a popup, must not do either.
 
 ## Decision
 
@@ -19,7 +19,7 @@ bb works with one key per operation: copying and moving between the panes is wha
 
 ## Alternatives
 
-- Asking before every write, as a GitHub client does since every write there is final. bb's writes mostly can be undone, and asking would cost the one-key operation.
+- Asking before every write, as a GitHub client does since every write there is final. tfx's writes mostly can be undone, and asking would cost the one-key operation.
 - Letting a click answer every question. A click on the wrong spot would overwrite or delete.
 
 ## Consequences

@@ -8,7 +8,7 @@ import (
 	"cmp"
 	"slices"
 
-	"github.com/babarot/bb/internal/model"
+	"github.com/babarot/tfx/internal/model"
 )
 
 // Disk is the file system of this machine.

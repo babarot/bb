@@ -1,6 +1,6 @@
 -- screen --
- bb   1 bb  [+]                          1 bb  [+]                              
-╭ ~/src/bb ────────────────────── apfs ╮╭ ~/src/bb ────────────────────────────╮
+ tfx   1 tfx  [+]                        1 tfx  [+]                             
+╭ ~/src/tfx ───────────────────── apfs ╮╭ ~/src/tfx ───────────────────────────╮
 │   NAME                         SIZE  ││   NAME                         SIZE  │
 │   file-110.txt                 9.8K ↑││▏  ..                                 │
 │   file-111.txt                10.7K │││   cannot read: permission denied     │
@@ -16,20 +16,20 @@
 ╰─────────────────────────────── 21/40 ╯╰──────────────────────────────────────╯
                                                    apfs · trash: unset · ? keys 
 -- styles --
-L1 0-4 fg=#96bfff bg=#3b3b52 bold
-L1 4-5 bg=#1e1e2e
-L1 5-11 fg=#e0e4f0 bg=#525270 bold
-L1 11-40 fg=#8888a4 bg=#1e1e2e
-L1 40-46 fg=#e0e4f0 bg=#3b3b52
-L1 46-80 fg=#8888a4 bg=#1e1e2e
+L1 0-5 fg=#96bfff bg=#3b3b52 bold
+L1 5-6 bg=#1e1e2e
+L1 6-13 fg=#e0e4f0 bg=#525270 bold
+L1 13-40 fg=#8888a4 bg=#1e1e2e
+L1 40-47 fg=#e0e4f0 bg=#3b3b52
+L1 47-80 fg=#8888a4 bg=#1e1e2e
 L2 0-2 fg=#96bfff bg=#1e1e2e
-L2 2-11 fg=#d0d6e8 bg=#1e1e2e bold
-L2 11-34 fg=#96bfff bg=#1e1e2e
+L2 2-12 fg=#d0d6e8 bg=#1e1e2e bold
+L2 12-34 fg=#96bfff bg=#1e1e2e
 L2 34-39 fg=#8888a4 bg=#1e1e2e
 L2 39-40 fg=#96bfff bg=#1e1e2e
 L2 40-42 fg=#525270 bg=#1e1e2e
-L2 42-51 fg=#8888a4 bg=#1e1e2e
-L2 51-80 fg=#525270 bg=#1e1e2e
+L2 42-52 fg=#8888a4 bg=#1e1e2e
+L2 52-80 fg=#525270 bg=#1e1e2e
 L3 0-4 fg=#96bfff bg=#1e1e2e
 L3 4-39 fg=#d0d6e8 bg=#1e1e2e bold
 L3 39-40 fg=#96bfff bg=#1e1e2e

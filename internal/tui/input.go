@@ -7,7 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/babarot/bb/internal/tui/keymap"
+	"github.com/babarot/tfx/internal/tui/keymap"
 )
 
 // input is a one-line text box. It never draws a cursor of its own: the

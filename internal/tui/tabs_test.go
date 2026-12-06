@@ -10,8 +10,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/babarot/bb/internal/model"
-	"github.com/babarot/bb/internal/tui/keymap"
+	"github.com/babarot/tfx/internal/model"
+	"github.com/babarot/tfx/internal/tui/keymap"
 )
 
 // showing is the path of the tab pane i shows, and how many tabs it has.
@@ -26,11 +26,11 @@ func TestTabDestination(t *testing.T) {
 	result(m, f, rightView, fixture()...)
 	press(m, "g", "j", "enter")
 	result(m, f, rightView, file("guide.md", 1))
-	if p, n := showing(m, 1); p != "/home/me/src/bb/docs" || n != 2 {
+	if p, n := showing(m, 1); p != "/home/me/src/tfx/docs" || n != 2 {
 		t.Fatalf("right pane: %s, %d tabs", p, n)
 	}
 	press(m, "tab", "c")
-	if len(f.started) != 1 || f.started[0].Dest != "/home/me/src/bb/docs" {
+	if len(f.started) != 1 || f.started[0].Dest != "/home/me/src/tfx/docs" {
 		t.Fatalf("copied into %+v", f.started)
 	}
 	// The right pane shows its first tab again: until it is read, it is
@@ -44,7 +44,7 @@ func TestTabDestination(t *testing.T) {
 	}
 	result(m, f, rightView, fixture()...)
 	press(m, "c")
-	if len(f.started) != 2 || f.started[1].Dest != "/home/me/src/bb" {
+	if len(f.started) != 2 || f.started[1].Dest != "/home/me/src/tfx" {
 		t.Errorf("copied into %+v", f.started[1:])
 	}
 }
@@ -73,7 +73,7 @@ func TestAStaleReadIsNotDrawn(t *testing.T) {
 	press(m, "t")
 	old := f.gens[leftView]
 	press(m, "1")
-	m.Update(eventMsg{View: leftView, Gen: old, Listing: model.Listing{Path: "/home/me/src/bb", Entries: []model.Entry{file("stale", 1)}}})
+	m.Update(eventMsg{View: leftView, Gen: old, Listing: model.Listing{Path: "/home/me/src/tfx", Entries: []model.Entry{file("stale", 1)}}})
 	if p := m.panes[0].tab(); p.index("stale") >= 0 || !p.reshown {
 		t.Errorf("the first tab took the second's read: %v", p.list)
 	}
@@ -185,11 +185,11 @@ func TestATabNeverReadOpensAgain(t *testing.T) {
 	press(m, "1")
 	result(m, f, leftView, fixture()...)
 	press(m, "2")
-	if f.last(leftView) != "/home/me/src/bb/docs" || m.panes[0].tab().loaded {
+	if f.last(leftView) != "/home/me/src/tfx/docs" || m.panes[0].tab().loaded {
 		t.Fatalf("shown again: opened %q", f.last(leftView))
 	}
 	failure(m, f, leftView, os.ErrPermission)
-	if f.last(leftView) != "/home/me/src/bb" {
+	if f.last(leftView) != "/home/me/src/tfx" {
 		t.Errorf("could not be opened: went to %q", f.last(leftView))
 	}
 }
@@ -229,9 +229,9 @@ func TestTabLimits(t *testing.T) {
 // shown; "current" keeps the cursor's file.
 func TestNewTabDir(t *testing.T) {
 	for _, c := range []struct{ dir, want, cursor string }{
-		{NewTabCurrent, "/home/me/src/bb", "build.sh"},
+		{NewTabCurrent, "/home/me/src/tfx", "build.sh"},
 		{NewTabHome, "/home/me", ""},
-		{NewTabStart, "/home/me/src/bb", "docs"},
+		{NewTabStart, "/home/me/src/tfx", "docs"},
 	} {
 		m, f := loaded(t, func(s *Settings) { s.NewTabDir = c.dir })
 		press(m, "j", "j", "j", "1") // on build.sh, the first tab
@@ -368,7 +368,7 @@ func TestTabsWithoutNumbersAndOtherKeys(t *testing.T) {
 	if _, n := showing(m, 0); n != 2 {
 		t.Fatalf("T opened no tab: %d", n)
 	}
-	if l := plainLines(m)[0]; strings.Contains(l, "1 bb") || !strings.Contains(l, " bb ") {
+	if l := plainLines(m)[0]; strings.Contains(l, "1 tfx") || !strings.Contains(l, " tfx ") {
 		t.Errorf("first line: %q", l)
 	}
 	press(m, "f1")
@@ -381,9 +381,9 @@ func TestTabsWithoutNumbersAndOtherKeys(t *testing.T) {
 func TestANewTabHidesThisRunsFiles(t *testing.T) {
 	m, f := loaded(t, func(s *Settings) { s.Run = "abcd" })
 	press(m, "t")
-	result(m, f, leftView, append(fixture(), file(".bb-tmp-abcd-1", 1), file(".bb-tmp-other-1", 1))...)
+	result(m, f, leftView, append(fixture(), file(".tfx-tmp-abcd-1", 1), file(".tfx-tmp-other-1", 1))...)
 	p := m.panes[0].tab()
-	if p.index(".bb-tmp-abcd-1") >= 0 || p.index(".bb-tmp-other-1") < 0 {
+	if p.index(".tfx-tmp-abcd-1") >= 0 || p.index(".tfx-tmp-other-1") < 0 {
 		t.Errorf("rows: %v", p.list)
 	}
 }
@@ -397,7 +397,7 @@ func TestTabBarGolden(t *testing.T) {
 		for _, d := range []string{"docs", "src", "docs", "src", "docs", "src"} {
 			press(m, "t")
 			result(m, f, leftView, fixture()...)
-			m.panes[0].tab().path = "/home/me/src/bb/" + d
+			m.panes[0].tab().path = "/home/me/src/tfx/" + d
 		}
 		press(m, "3")
 		result(m, f, leftView, fixture()...)
