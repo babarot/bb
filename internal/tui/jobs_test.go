@@ -416,3 +416,18 @@ func TestJobListHintAndClick(t *testing.T) {
 		t.Errorf("the list of jobs is on job %d", js[p.sel].ID)
 	}
 }
+
+// A job stopped says how far it went when it has more than one item.
+func TestJobStoppedSaysHowFar(t *testing.T) {
+	m, _ := loaded(t)
+	spec := engine.JobSpec{Kind: engine.JobCopy, Sources: []string{"/a/x"}, Dest: "/b"}
+	jobEvent(m, engine.Job{ID: 1, Spec: spec, State: engine.JobStopped, Items: 3, ItemsTotal: 12})
+	if !strings.Contains(screen(m), "copy stopped after 3 of 12 items") {
+		t.Errorf("not said:\n%s", screen(m))
+	}
+	m, _ = loaded(t)
+	jobEvent(m, engine.Job{ID: 1, Spec: spec, State: engine.JobStopped, ItemsTotal: 1})
+	if s := screen(m); !strings.Contains(s, "copy stopped ") || strings.Contains(s, "after") {
+		t.Errorf("one item:\n%s", s)
+	}
+}

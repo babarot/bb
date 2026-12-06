@@ -235,7 +235,14 @@ func (m *Model) ended(j engine.Job) {
 	}
 	switch j.State {
 	case engine.JobStopped:
-		m.line.Say(m.now(), what+" stopped"+notes)
+		// How far it went: what it did before is not undone. It is said
+		// as items done, not as items copied or moved, since a move that
+		// stops may have copied an item it has not yet taken away.
+		far := ""
+		if j.ItemsTotal > 1 {
+			far = fmt.Sprintf(" after %d of %d items", j.Items, j.ItemsTotal)
+		}
+		m.line.Say(m.now(), what+" stopped"+far+notes)
 	case engine.JobUnsure:
 		m.line.Fail(m.now(), what+": not known whether a step took effect; nothing was cleaned up, see the log")
 	default:
