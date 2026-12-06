@@ -339,3 +339,42 @@ func TestJobsPopupStop(t *testing.T) {
 		t.Errorf("an ended job took keys: stopped %v", f.stopped)
 	}
 }
+
+// A job asked to stop says so until it ends, in the job list, in the list
+// of jobs and on the status line, and takes no stop key meanwhile.
+func TestJobStopping(t *testing.T) {
+	m, f := loaded(t)
+	spec := engine.JobSpec{Kind: engine.JobCopy, Sources: []string{"/a/x.mp4"}, Dest: "/b"}
+	run := engine.Job{ID: 1, Spec: spec, State: engine.JobRunning, Bytes: 1, Total: 4}
+	jobEvent(m, run)
+	before := ansi.Strip(m.drawJobList()[2])
+	keys(m, "J", "x", "x")
+	if !strings.Contains(m.pop.spec(m).list.items[0].note, "stopping…") || strings.Contains(m.popupFoot(m.pop.spec(m)), "stop") {
+		t.Errorf("the list of jobs: %+v, foot %q", m.pop.spec(m).list.items, m.popupFoot(m.pop.spec(m)))
+	}
+	keys(m, "x", "x")
+	if !slices.Equal(f.stopped, []uint64{1}) {
+		t.Errorf("stopped %v", f.stopped)
+	}
+	keys(m, "esc")
+	jobEvent(m, run) // it goes on a while
+	after := ansi.Strip(m.drawJobList()[2])
+	if !strings.Contains(after, "stopping…") || ansi.StringWidth(after) != ansi.StringWidth(before) ||
+		strings.Count(after, "━")+strings.Count(after, "╸") != strings.Count(before, "━")+strings.Count(before, "╸") {
+		t.Errorf("while stopping:\n%s\nbefore:\n%s", after, before)
+	}
+	if as := m.jobActivities(); len(as) != 1 || !strings.HasSuffix(as[0], ": stopping…") {
+		t.Errorf("status line: %q", as)
+	}
+	jobEvent(m, engine.Job{ID: 1, Spec: spec, State: engine.JobStopped})
+	if len(m.stopping) != 0 || m.drawJobList() != nil {
+		t.Errorf("an ended job is still stopping: %v", m.stopping)
+	}
+
+	// Stopped from its question, it is stopping too.
+	jobEvent(m, engine.Job{ID: 2, Spec: spec, State: engine.JobAsking, Question: &engine.Question{Src: "/a/x.mp4", Dst: "/b/x.mp4"}})
+	keys(m, "x")
+	if f.answers[2] != engine.StopJob || !strings.Contains(strings.Join(m.drawJobList(), "\n"), "stopping…") {
+		t.Errorf("stopped from its question: %v\n%s", f.answers, strings.Join(m.drawJobList(), "\n"))
+	}
+}

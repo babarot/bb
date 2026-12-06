@@ -11,6 +11,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/babarot/bb/internal/engine"
@@ -211,6 +212,9 @@ func (m *Model) jobEvent(j engine.Job) {
 	prev, known := m.jobs[j.ID]
 	m.jobs[j.ID] = j
 	m.measure(j)
+	if j.Ended() {
+		delete(m.stopping, j.ID)
+	}
 	if !known {
 		m.jobOrder = append(m.jobOrder, j.ID)
 	}
@@ -305,6 +309,10 @@ func (m *Model) jobActivities() []string {
 		if j.Ended() {
 			continue
 		}
+		if m.stopping[j.ID] {
+			as = append(as, j.Spec.Kind.String()+" "+jobItems(j)+": stopping…")
+			continue
+		}
 		as = append(as, jobState(j, m.km.Keys("jobs")))
 	}
 	return as
@@ -387,6 +395,9 @@ func (c *conflictPopup) spec(m *Model) popupSpec {
 	answer := func(a engine.Answer) func() tea.Cmd {
 		return func() tea.Cmd {
 			m.eng.Answer(c.job, a)
+			if a == engine.StopJob {
+				m.stopping[c.job] = true
+			}
 			m.closePopup()
 			delete(m.hidden, c.job)
 			// Answered: not asked again until the job asks anew.
@@ -452,7 +463,11 @@ func (p *jobsPopup) spec(m *Model) popupSpec {
 		case engine.JobExtract:
 			text += " to " + m.shownPath(filepath.Join(j.Spec.Dest, j.Spec.As))
 		}
-		list = append(list, listItem{text: text, note: jobNote(j)})
+		note := jobNote(j)
+		if m.stopping[j.ID] {
+			note = "stopping…"
+		}
+		list = append(list, listItem{text: text, note: note})
 	}
 	if len(list) == 0 {
 		return popupSpec{title: "jobs", body: []string{"No job yet."}, bodyTop: &p.top}
@@ -478,7 +493,7 @@ func (p *jobsPopup) spec(m *Model) popupSpec {
 		}
 		sp.acceptWords = "answer"
 	}
-	if !j.Ended() {
+	if !j.Ended() && !m.stopping[j.ID] {
 		armed := p.armed == j.ID && m.now().Before(p.armedUntil)
 		words := "stop"
 		if armed {
@@ -487,7 +502,7 @@ func (p *jobsPopup) spec(m *Model) popupSpec {
 		sp.keys = []popupKey{{"stop_job", words, func() tea.Cmd {
 			if armed {
 				p.armed = 0
-				m.eng.Stop(j.ID)
+				m.stopJob(j.ID)
 				return nil
 			}
 			p.armed, p.armedUntil = j.ID, m.now().Add(stopAgainWithin)
@@ -504,6 +519,13 @@ func (m *Model) armedDue(now time.Time) time.Time {
 		return p.armedUntil
 	}
 	return time.Time{}
+}
+
+// stopJob asks the engine to stop job id, and marks it as asked until it
+// ends: the engine tells only its end, which can take a while.
+func (m *Model) stopJob(id uint64) {
+	m.eng.Stop(id)
+	m.stopping[id] = true
 }
 
 // jobNote is a job's state at the right of the list.
@@ -686,11 +708,15 @@ func (m *Model) jobLines(j engine.Job, inner int) []line {
 	var second line
 	second.pad(m.st.base, jobKindWidth+1)
 	rest := inner - second.w
-	switch j.State {
-	case engine.JobWaiting:
+	stopping := m.stopping[j.ID]
+	switch {
+	case stopping && j.State != engine.JobRunning:
+		second.add(m.st.refusal, fit("stopping…", rest))
+		return []line{first, second}
+	case j.State == engine.JobWaiting:
 		second.add(m.st.dim, fit("waiting for another job", rest))
 		return []line{first, second}
-	case engine.JobAsking:
+	case j.State == engine.JobAsking:
 		ask := "asks: a file is in the way"
 		if keys := m.km.Keys("jobs"); len(keys) > 0 {
 			ask += ", " + keys[0]
@@ -711,20 +737,30 @@ func (m *Model) jobLines(j engine.Job, inner int) []line {
 		done = float64(j.Items) / float64(j.ItemsTotal)
 		total := fmt.Sprint(j.ItemsTotal)
 		amount = rjust(fmt.Sprint(j.Items), len(total)) + "/" + total
+	case stopping:
+		second.add(m.st.refusal, fit("stopping…", rest))
+		return []line{first, second}
 	default:
 		second.add(m.st.dim, "…") // not yet counted
 		return []line{first, second}
 	}
 	done = min(done, 1)
 	pct := fmt.Sprintf("%3d%%", int(done*100))
-	stats := pct + " " + amount + "  " + m.paceText(j)
-	if rest-1-ansi.StringWidth(stats) < jobBarMinWidth {
-		stats = pct + "  " + m.paceText(j) // the amount gives way to the bar
+	// A job asked to stop says so in the place of its pace, in the same
+	// width, until it ends: on a network volume that can take a while.
+	pace, paceSt, barSt := m.paceText(j), m.st.jobStat, m.st.jobBar
+	if stopping {
+		pace, paceSt, barSt = fit("stopping…", ansi.StringWidth(pace)), m.st.refusal, m.st.label
 	}
-	barW := max(rest-1-ansi.StringWidth(stats), 0)
-	m.addBar(&second, done, barW)
+	stats := pct + " " + amount + "  "
+	if rest-1-ansi.StringWidth(stats+pace) < jobBarMinWidth {
+		stats = pct + "  " // the amount gives way to the bar
+	}
+	barW := max(rest-1-ansi.StringWidth(stats+pace), 0)
+	m.addBar(&second, done, barW, barSt)
 	second.add(m.st.base, " ")
 	second.add(m.st.jobStat, stats)
+	second.add(paceSt, pace)
 	return []line{first, second}
 }
 
@@ -732,13 +768,14 @@ func (m *Model) jobLines(j engine.Job, inner int) []line {
 // left out to make room for it.
 const jobBarMinWidth = 6
 
-// addBar adds a bar w cells wide, filled to done (0 to 1) in half cells.
-func (m *Model) addBar(l *line, done float64, w int) {
+// addBar adds a bar w cells wide, filled to done (0 to 1) in half cells,
+// its filled part in st.
+func (m *Model) addBar(l *line, done float64, w int, st lipgloss.Style) {
 	halves := int(done*float64(w*2) + 0.5)
 	full, half := halves/2, halves%2
-	l.add(m.st.jobBar, strings.Repeat("━", full))
+	l.add(st, strings.Repeat("━", full))
 	if half == 1 {
-		l.add(m.st.jobBar, "╸")
+		l.add(st, "╸")
 	}
 	l.add(m.st.track, strings.Repeat("━", w-full-half))
 }

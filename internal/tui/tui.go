@@ -156,8 +156,10 @@ type Model struct {
 	jobOrder []uint64
 	retried  map[uint64]bool
 	hidden   map[uint64]string
-	// paces are the paces of the jobs not ended, by ID (see pace.go).
-	paces map[uint64]*jobPace
+	// paces are the paces of the jobs not ended, by ID (see pace.go);
+	// stopping the jobs asked to stop that have not ended yet.
+	paces    map[uint64]*jobPace
+	stopping map[uint64]bool
 	// leftSaid are the directories where files left by bb were told of.
 	leftSaid map[string]bool
 
@@ -205,7 +207,7 @@ func New(eng Engine, km keymap.Map, log *slog.Logger, set Settings) *Model {
 	m.st = newStyles(m.palette())
 	m.gfx = func(seq string) tea.Cmd { return tea.Raw(seq) }
 	m.jobs, m.retried, m.hidden, m.leftSaid = map[uint64]engine.Job{}, map[uint64]bool{}, map[uint64]string{}, map[string]bool{}
-	m.paces = map[uint64]*jobPace{}
+	m.paces, m.stopping = map[uint64]*jobPace{}, map[uint64]bool{}
 	for _, pn := range m.panes {
 		p := pn.tab()
 		p.run = set.Run
