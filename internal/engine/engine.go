@@ -45,8 +45,9 @@ type FS interface {
 	ReadDir(ctx context.Context, path string) ([]model.Entry, error)
 	// Volume says what path is on.
 	Volume(path string) (model.Volume, error)
-	// Mounts are the volumes mounted, from the mount table alone: no
-	// mount is asked, so it returns at once even when one does not answer.
+	// Mounts are the volumes mounted, from the mount table, with sizes
+	// asked only where no network volume can be reached: it returns even
+	// when one does not answer.
 	Mounts() ([]model.Volume, error)
 	// Watch tells on changes of every change in the directory at path,
 	// which has entries entries, until stop is called. An error means the
@@ -103,7 +104,8 @@ func (e *Engine) List(ctx context.Context, path string) ([]model.Entry, error) {
 }
 
 // Mounts are the volumes mounted, for the list of volumes. It asks no
-// mount, but reads the mount table: the screen calls it from a command.
+// network mount, but reads the mount table and may ask local volumes their
+// sizes: the screen calls it from a command.
 func (e *Engine) Mounts() ([]model.Volume, error) {
 	return e.fs.Mounts()
 }

@@ -25,9 +25,9 @@ func (Disk) Volume(path string) (model.Volume, error) {
 }
 
 // Mounts are the volumes mounted, from /proc/self/mountinfo, which holds no
-// sizes: a volume shown that is local gets its size from statfs, and a
-// network one none, since statfs would wait on a mount that does not
-// answer.
+// sizes: a volume shown gets its size from statfs only when that cannot
+// reach a network mount (see sizable), and none otherwise, since statfs
+// would wait on a mount that does not answer.
 func (Disk) Mounts() ([]model.Volume, error) {
 	f, err := os.Open("/proc/self/mountinfo")
 	if err != nil {
@@ -39,10 +39,12 @@ func (Disk) Mounts() ([]model.Volume, error) {
 		return nil, err
 	}
 	home, _ := os.UserHomeDir()
+	ask := sizable(mounts)
+	mounts = topmost(mounts)
 	for i := range mounts {
 		v := &mounts[i]
 		v.Hidden = hiddenMount(v.MountPoint, v.Network, home)
-		if v.Hidden || v.Network {
+		if v.Hidden || !ask[v.MountPoint] {
 			continue
 		}
 		var st unix.Statfs_t

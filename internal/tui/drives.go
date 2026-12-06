@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -333,17 +334,13 @@ func (m *Model) removePlace(dir string) tea.Cmd {
 
 // placesSaver keeps the places in the order they changed: saves run as
 // commands, which may start in any order, and one older than the last
-// kept is dropped.
+// kept is dropped. seq is taken on the screen's goroutine without a lock,
+// so that a save stuck on a slow disk never holds the screen; mu orders
+// the saves alone.
 type placesSaver struct {
-	mu          sync.Mutex
-	seq, stored uint64
-}
-
-func (s *placesSaver) next() uint64 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.seq++
-	return s.seq
+	seq    atomic.Uint64
+	mu     sync.Mutex
+	stored uint64
 }
 
 // savePlaces keeps the places as they are now for the next run.
@@ -353,7 +350,7 @@ func (m *Model) savePlaces() tea.Cmd {
 		return nil
 	}
 	s, ps := m.saver, slices.Clone(m.places)
-	seq := s.next()
+	seq := s.seq.Add(1)
 	return func() tea.Msg {
 		s.mu.Lock()
 		defer s.mu.Unlock()

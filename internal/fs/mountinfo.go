@@ -78,3 +78,47 @@ func hiddenMount(mount string, network bool, home string) bool {
 func unescapeMount(s string) string {
 	return strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`).Replace(s)
 }
+
+// topmost is mounts with one volume for each mount point, the last mounted
+// there: a path at that point reaches it, and those under it are hidden.
+func topmost(mounts []model.Volume) []model.Volume {
+	last := map[string]int{}
+	for i, m := range mounts {
+		last[m.MountPoint] = i
+	}
+	var out []model.Volume
+	for i, m := range mounts {
+		if last[m.MountPoint] == i {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// sizable are the mount points of mounts that statfs may be called on: a
+// local volume alone at its mount point and under no network one. statfs
+// resolves the path, so it would reach a network volume mounted over the
+// same point (as an automount puts one over autofs), or one the path goes
+// through, and wait on it if it does not answer; an autofs point may start
+// a mount itself.
+func sizable(mounts []model.Volume) map[string]bool {
+	count := map[string]int{}
+	for _, m := range mounts {
+		count[m.MountPoint]++
+	}
+	ok := map[string]bool{}
+	for _, m := range mounts {
+		if m.Network || m.FSType == "autofs" || count[m.MountPoint] > 1 {
+			continue
+		}
+		through := false
+		for _, n := range mounts {
+			if n.Network && n.MountPoint != m.MountPoint && under(m.MountPoint, n.MountPoint) {
+				through = true
+				break
+			}
+		}
+		ok[m.MountPoint] = !through
+	}
+	return ok
+}

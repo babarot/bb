@@ -146,3 +146,36 @@ func TestHiddenMount(t *testing.T) {
 		}
 	}
 }
+
+// statfs is called only where it cannot reach a network volume: not on an
+// automount point, where the share is mounted over autofs, nor under a
+// share; stacked mounts are listed once, as the last mounted.
+func TestSizable(t *testing.T) {
+	const table = `22 1 8:2 / / rw - ext4 /dev/sda2 rw
+40 22 0:35 / /mnt/nas rw - cifs //nas/share rw
+41 40 0:36 / /mnt/nas/inner rw - ext4 /dev/sdb1 rw
+50 22 0:40 / /mnt/auto rw - autofs systemd-1 rw
+51 50 0:41 / /mnt/auto rw - nfs4 server:/x rw
+60 22 0:42 / /mnt/idle rw - autofs systemd-1 rw
+70 22 8:33 / /media/usb rw - vfat /dev/sdc1 rw
+`
+	mounts, err := mountsIn(strings.NewReader(table))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok := sizable(mounts)
+	for mp, want := range map[string]bool{"/": true, "/mnt/nas": false, "/mnt/nas/inner": false, "/mnt/auto": false, "/mnt/idle": false, "/media/usb": true} {
+		if ok[mp] != want {
+			t.Errorf("sizable %s = %v; want %v", mp, ok[mp], want)
+		}
+	}
+	top := topmost(mounts)
+	if len(top) != 6 {
+		t.Fatalf("topmost: %+v", top)
+	}
+	for _, m := range top {
+		if m.MountPoint == "/mnt/auto" && m.FSType != "nfs4" {
+			t.Errorf("the automount point is listed as %s; want the share over it", m.FSType)
+		}
+	}
+}
