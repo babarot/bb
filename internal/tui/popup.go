@@ -67,6 +67,25 @@ type popupList struct {
 // per is how many rows an item of the list takes.
 func (l *popupList) per() int { return max(l.height, 1) }
 
+// near is the item nearest n that can be chosen, looked for from n in the
+// direction of d first, then the other way: a heading is passed over. It
+// is n, kept in the list, when there is none.
+func (l *popupList) near(n, d int) int {
+	n = max(0, min(n, len(l.items)-1))
+	step := 1
+	if d < 0 {
+		step = -1
+	}
+	for _, s := range []int{step, -step} {
+		for i := n; i >= 0 && i < len(l.items); i += s {
+			if !l.items[i].head {
+				return i
+			}
+		}
+	}
+	return n
+}
+
 // listItem is an item of a list: its words, and a note at the right such
 // as its key.
 type listItem struct {
@@ -75,6 +94,9 @@ type listItem struct {
 	// as many as the list's height, w cells wide, on the colors of the
 	// cursor's row when sel.
 	draw func(w int, sel bool) []line
+	// head makes the item a heading of those under it: its text is drawn
+	// as a label, and it is never chosen. Only in a list of one row items.
+	head bool
 }
 
 // The widths of popups, narrow and wide, and the room kept around one on
@@ -150,7 +172,7 @@ func (m *Model) popupKey(msg tea.KeyPressMsg) tea.Cmd {
 func (m *Model) popupMove(sp popupSpec, d int) {
 	switch {
 	case sp.list != nil:
-		*sp.list.sel = max(0, min(*sp.list.sel+d, len(sp.list.items)-1))
+		*sp.list.sel = sp.list.near(*sp.list.sel+d, d)
 	case sp.bodyTop != nil:
 		*sp.bodyTop = max(0, min(*sp.bodyTop+d, len(sp.body)-m.popupRows(sp)))
 	}
@@ -255,7 +277,12 @@ func (m *Model) drawPopup() popupBox {
 		shown := rows / per
 		sel, first := *sp.list.sel, *sp.list.top
 		first = max(0, min(first, len(items)-shown))
-		first = min(first, sel)
+		// The heading over the item chosen shows with it.
+		if sel > 0 && sel-1 < len(items) && items[sel-1].head {
+			first = min(first, sel-1)
+		} else {
+			first = min(first, sel)
+		}
 		if sel >= first+shown {
 			first = sel - shown + 1
 		}
@@ -263,7 +290,9 @@ func (m *Model) drawPopup() popupBox {
 		for i := range rows {
 			var l line
 			n := first + i/per
-			if n < len(items) && items[n].draw != nil {
+			if n < len(items) && items[n].head {
+				l.add(m.st.popNote, " "+items[n].text)
+			} else if n < len(items) && items[n].draw != nil {
 				l.addLine(items[n].draw(inner-1, n == sel)[i%per])
 			} else if n < len(items) {
 				it := items[n]

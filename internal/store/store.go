@@ -1,5 +1,6 @@
 // Package store keeps what bb remembers between runs, in files of its own
-// under $XDG_STATE_HOME/bb: where the panes were split.
+// under $XDG_STATE_HOME/bb: where the panes were split, and the places
+// the list of volumes shows.
 package store
 
 import (
@@ -9,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 // Layout is where the screen is split, as shares of the screen, so that
@@ -22,7 +24,13 @@ type Layout struct {
 
 // LayoutPath is where the layout is kept: $XDG_STATE_HOME/bb/layout.json,
 // or ~/.local/state/bb/layout.json.
-func LayoutPath() string {
+func LayoutPath() string { return statePath("layout.json") }
+
+// PlacesPath is where the places are kept: $XDG_STATE_HOME/bb/places.json,
+// or ~/.local/state/bb/places.json.
+func PlacesPath() string { return statePath("places.json") }
+
+func statePath(name string) string {
 	dir := os.Getenv("XDG_STATE_HOME")
 	if dir == "" {
 		home, err := os.UserHomeDir()
@@ -31,22 +39,15 @@ func LayoutPath() string {
 		}
 		dir = filepath.Join(home, ".local", "state")
 	}
-	return filepath.Join(dir, "bb", "layout.json")
+	return filepath.Join(dir, "bb", name)
 }
 
 // LoadLayout reads the layout at path: the default when there is none, and
 // a share out of (0, 1) is dropped for its default.
 func LoadLayout(path string) (Layout, error) {
-	b, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return Layout{}, nil
-	}
-	if err != nil {
-		return Layout{}, err
-	}
 	var l Layout
-	if err := json.Unmarshal(b, &l); err != nil {
-		return Layout{}, fmt.Errorf("%s: %w", path, err)
+	if err := load(path, &l); err != nil {
+		return Layout{}, err
 	}
 	for _, v := range []*float64{&l.Left, &l.Split} {
 		if *v <= 0 || *v >= 1 {
@@ -58,8 +59,56 @@ func LoadLayout(path string) (Layout, error) {
 
 // SaveLayout writes l to path, whole or not at all: it is written under
 // another name, then renamed over the one there.
-func SaveLayout(path string, l Layout) error {
-	b, err := json.MarshalIndent(l, "", "  ")
+func SaveLayout(path string, l Layout) error { return save(path, l) }
+
+// places is the file of the places: directories a person goes to often,
+// by their absolute paths, in the order they were added.
+type places struct {
+	Places []string `json:"places"`
+}
+
+// LoadPlaces reads the places at path: none when there is no file. A path
+// that is not absolute and clean, or comes a second time, is dropped, and
+// how many were is returned with them.
+func LoadPlaces(path string) (ps []string, dropped int, err error) {
+	var f places
+	if err := load(path, &f); err != nil {
+		return nil, 0, err
+	}
+	for _, p := range f.Places {
+		if !filepath.IsAbs(p) || filepath.Clean(p) != p || slices.Contains(ps, p) {
+			dropped++
+			continue
+		}
+		ps = append(ps, p)
+	}
+	return ps, dropped, nil
+}
+
+// SavePlaces writes ps to path as SaveLayout writes a layout.
+func SavePlaces(path string, ps []string) error {
+	return save(path, places{Places: append([]string{}, ps...)})
+}
+
+// load reads the JSON file at path into v, leaving v as it is when there
+// is no file.
+func load(path string, v any) error {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(b, v); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
+}
+
+// save writes v to path as JSON, whole or not at all.
+func save(path string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -67,7 +116,7 @@ func SaveLayout(path string, l Layout) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, ".layout-*.json")
+	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+"-*")
 	if err != nil {
 		return err
 	}

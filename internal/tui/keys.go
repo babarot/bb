@@ -58,6 +58,8 @@ func (m *Model) do(a keymap.Action) tea.Cmd {
 		return m.quit()
 	case "jobs":
 		m.openPopup(&jobsPopup{})
+	case "drives":
+		return m.openDrives()
 	case "help":
 		m.openPopup(&helpPopup{})
 	case "palette":

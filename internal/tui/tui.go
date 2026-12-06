@@ -10,6 +10,7 @@ import (
 	"image"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -52,6 +53,9 @@ type Engine interface {
 	// List reads the entries of the directory at path, as the inside of
 	// a zip for its preview.
 	List(ctx context.Context, path string) ([]model.Entry, error)
+	// Mounts are the volumes mounted, for the list of volumes; from a
+	// command, as Rename.
+	Mounts() ([]model.Volume, error)
 }
 
 // Settings are what the screen takes from the config file and the
@@ -83,6 +87,11 @@ type Settings struct {
 	Layout Layout
 	// SaveLayout keeps the layout for the next run; nil keeps nothing.
 	SaveLayout func(Layout) error
+	// Places are the directories the list of volumes shows besides them,
+	// as absolute paths, kept from the last run. SavePlaces keeps them
+	// for the next as they change; nil keeps nothing.
+	Places     []string
+	SavePlaces func([]string) error
 	// Actions are the commands of the config file's [[actions]].
 	Actions []Action
 	// Editor is the editor and its arguments, before the paths.
@@ -132,6 +141,10 @@ type Model struct {
 	// due is when the status line is next drawn again by time alone; zero
 	// when no tick is coming.
 	due time.Time
+
+	// places are the places of the list of volumes; saver keeps them.
+	places []string
+	saver  *placesSaver
 
 	// pop is the popup open, nil when none is; popTop is the row it is
 	// drawn from, -1 until it is placed; box is it as last drawn.
@@ -206,6 +219,7 @@ func New(eng Engine, km keymap.Map, log *slog.Logger, set Settings) *Model {
 	}
 	m.panes = [2]*pane{newPane(leftView), newPane(rightView)}
 	m.left, m.split = set.Layout.Left, set.Layout.Split
+	m.places, m.saver = slices.Clone(set.Places), &placesSaver{}
 	m.popTop = -1
 	m.st = newStyles(m.palette())
 	m.gfx = func(seq string) tea.Cmd { return tea.Raw(seq) }
@@ -315,6 +329,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case ranMsg:
 		m.ran(msg)
 		return m.tick()
+	case mountsMsg:
+		m.mountsRead(msg)
+	case placesMsg:
+		m.placesSaved(msg)
 	default:
 		m.terminalAnswer(msg)
 	}

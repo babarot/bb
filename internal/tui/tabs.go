@@ -36,14 +36,10 @@ func (m *Model) showTab(i, at int) {
 	m.last = lastClick{}
 }
 
-// newTab opens a tab in pane i right of the one shown, and shows it.
+// newTab opens a tab in pane i right of the one shown, in the directory
+// [tabs] new_dir names, and shows it.
 func (m *Model) newTab(i int) {
-	pn := m.panes[i]
-	if len(pn.tabs) >= maxTabs {
-		m.line.Refuse(m.now(), fmt.Sprintf("a pane has at most %d tabs", maxTabs))
-		return
-	}
-	cur := pn.tab()
+	cur := m.panes[i].tab()
 	dir, back := cur.path, cur.cursorName
 	switch m.set.NewTabDir {
 	case NewTabHome:
@@ -54,9 +50,20 @@ func (m *Model) newTab(i int) {
 	if dir == "" {
 		dir = cur.path
 	}
+	m.newTabIn(i, dir, back)
+}
+
+// newTabIn opens a tab in pane i right of the one shown, in dir with the
+// cursor on back, and shows it.
+func (m *Model) newTabIn(i int, dir, back string) {
+	pn := m.panes[i]
+	if len(pn.tabs) >= maxTabs {
+		m.line.Refuse(m.now(), fmt.Sprintf("a pane has at most %d tabs", maxTabs))
+		return
+	}
 	t := newTab(pn.view)
 	t.run = m.set.Run
-	cur.hide()
+	pn.tab().hide()
 	pn.tabs = slices.Insert(pn.tabs, pn.at+1, t)
 	pn.at++
 	t.open(m.eng, dir, back, "")

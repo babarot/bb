@@ -231,7 +231,7 @@ func (m *Model) wheel(x, y, d int) {
 					if d < 0 {
 						step = -1
 					}
-					*l.sel = max(0, min(*l.sel+step, len(l.items)-1))
+					*l.sel = l.near(*l.sel+step, step)
 				}
 			}
 		}
@@ -276,7 +276,13 @@ func (m *Model) popupScroller(sp popupSpec) scroller {
 		shown := rows / per
 		return scroller{first: *l.top * per, room: rows, total: len(l.items) * per, step: per, set: func(first int) {
 			*l.top = max(0, min(first/per, len(l.items)-shown))
-			*l.sel = max(*l.top, min(*l.sel, *l.top+shown-1))
+			// The choice stays in what shows, on an item that can be
+			// chosen, looked for from the edge it was kept in by.
+			d := 1
+			if *l.sel > *l.top+shown-1 {
+				d = -1
+			}
+			*l.sel = l.near(max(*l.top, min(*l.sel, *l.top+shown-1)), d)
 		}}
 	}
 	if sp.bodyTop != nil {
@@ -305,7 +311,7 @@ func (m *Model) popupClick(x, y int) tea.Cmd {
 		return nil
 	}
 	n := *sp.list.top + r/sp.list.per()
-	if n >= len(sp.list.items) {
+	if n >= len(sp.list.items) || sp.list.items[n].head {
 		return nil
 	}
 	if n == *sp.list.sel && sp.accept != nil {

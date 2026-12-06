@@ -41,12 +41,15 @@ const (
 	ScopeInput Scope = "input"
 	// ScopeJobs is read by the list of jobs.
 	ScopeJobs Scope = "jobs"
+	// ScopeDrives is read by the list of volumes and places.
+	ScopeDrives Scope = "drives"
 )
 
 // borrowed are the actions of other scopes a scope also reads, so that
 // their keys are checked against its own: the popup that asks about a
-// file in the way stops its job as the list of jobs does.
-var borrowed = map[Scope][]Action{ScopeConflict: {"stop_job"}}
+// file in the way stops its job as the list of jobs does, and the list of
+// volumes opens a new tab as a pane does.
+var borrowed = map[Scope][]Action{ScopeConflict: {"stop_job"}, ScopeDrives: {"new_tab"}}
 
 // claims are the actions that may share the keys of a nav action, by the
 // action they share: where both are read, the claiming one is tried first
@@ -125,6 +128,11 @@ var Defaults = []Def{
 
 	// Stops a job at its next step; what it was writing is removed.
 	{"stop_job", ScopeJobs, []string{"x"}, "stop"},
+
+	// The places of the list of volumes: the directory of the active pane
+	// added, the place chosen removed.
+	{"add_place", ScopeDrives, []string{"a"}, "add a place"},
+	{"remove_place", ScopeDrives, []string{"d"}, "remove a place"},
 
 	{"accept", ScopeInput, []string{"enter"}, "accept"},
 	{"erase", ScopeInput, []string{"backspace"}, "erase"},

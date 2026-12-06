@@ -765,6 +765,9 @@ type styles struct {
 	// The job list: a name a job acts on, the filled part of its bar, and
 	// how far it is.
 	jobName, jobBar, jobStat lipgloss.Style
+	// network is the file system of a network volume in the list of
+	// volumes.
+	network lipgloss.Style
 	// The screen under a popup, and the popup's parts.
 	dimAll, pop, popTitle, popPrompt, popText, popNote, popSel, popSelNote lipgloss.Style
 	// fgSGR and bgSGR set the text color and the background, for text
@@ -816,6 +819,7 @@ func newStyles(p theme.Palette) styles {
 		jobName:     fg(p.Text).Bold(true),
 		jobBar:      fg(p.Blue),
 		jobStat:     fg(p.Subtext0),
+		network:     fg(p.Peach),
 		dimAll:      fg(p.Surface1),
 		pop:         base,
 		popTitle:    fg(p.Text).Bold(true),

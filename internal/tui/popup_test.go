@@ -107,10 +107,10 @@ func TestPalette(t *testing.T) {
 	if m.pop != nil {
 		t.Error("the second esc did not close it")
 	}
-	// An action not made yet says so.
+	// An action is run from it as from its key.
 	press(m, "ctrl+p", "d", "r", "i", "v", "e", "s", "enter")
-	if !strings.Contains(screen(m), "drives: not yet") {
-		t.Errorf("drives did not refuse:\n%s", screen(m))
+	if _, ok := m.pop.(*drivesPopup); !ok {
+		t.Errorf("drives did not open:\n%s", screen(m))
 	}
 }
 

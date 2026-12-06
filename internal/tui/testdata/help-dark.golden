@@ -6,7 +6,7 @@
 │   docs/               │   q              quit                           █│     - 26-12-05 09:30  │
 │   src/                │   ?              keys                           █│     - 26-12-05 09:30  │
 │   bin                 │   ctrl+p         commands                       █│    0B 26-12-03 10:30  │
-│▎  build.sh            │   v              preview                        █│  812B 26-12-05 08:30  │
+│▎  build.sh            │   v              preview                        ││  812B 26-12-05 08:30  │
 │   photo.heic          │   L              drives                         ││  2.3M 26-12-04 08:30  │
 │   README.md           │   J              jobs                           ││  4.0K 26-12-04 08:30  │
 │   red^[[31m.txt       │                                                 ││    5B 26-12-04 08:30  │
@@ -58,7 +58,7 @@ L7 80-100 fg=#525270 bg=#1e1e2e
 L8 0-24 fg=#525270 bg=#1e1e2e
 L8 24-28 fg=#96bfff bg=#1e1e2e
 L8 28-74 fg=#e0e4f0 bg=#1e1e2e
-L8 74-75 fg=#8888a4 bg=#1e1e2e
+L8 74-75 fg=#3b3b52 bg=#1e1e2e
 L8 75-78 fg=#96bfff bg=#1e1e2e
 L8 78-100 fg=#525270 bg=#1e1e2e
 L9 0-24 fg=#525270 bg=#1e1e2e

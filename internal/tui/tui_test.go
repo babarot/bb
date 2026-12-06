@@ -53,7 +53,12 @@ type fakeEngine struct {
 	files map[string][]byte
 	// lists are the entries List reads, by path.
 	lists map[string][]model.Entry
+	// mounts are what Mounts reads, mountsErr why it fails.
+	mounts    []model.Volume
+	mountsErr error
 }
+
+func (f *fakeEngine) Mounts() ([]model.Volume, error) { return f.mounts, f.mountsErr }
 
 func (f *fakeEngine) Start(spec engine.JobSpec) uint64 {
 	f.started = append(f.started, spec)

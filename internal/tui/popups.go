@@ -25,7 +25,7 @@ func (h *helpPopup) spec(m *Model) popupSpec {
 		{keymap.ScopeGlobal, "anywhere"}, {keymap.ScopeNav, "moving"}, {keymap.ScopePane, "in a pane"},
 		{keymap.ScopePopup, "in a list"}, {keymap.ScopeInput, "in a text box"},
 		{keymap.ScopeConfirm, "asked yes or no"}, {keymap.ScopeConflict, "asked about a file in the way"},
-		{keymap.ScopeJobs, "in the jobs"},
+		{keymap.ScopeJobs, "in the jobs"}, {keymap.ScopeDrives, "in the drives"},
 	} {
 		body = append(body, s.title)
 		numbered := numberKeys(m.km)

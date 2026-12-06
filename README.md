@@ -11,6 +11,7 @@ bb is at an early stage.
 - Copy, move, trash, delete, rename and make a directory, run as jobs you can list and stop
 - A copy never replaces a file you did not choose to replace
 - Local disks and mounted volumes such as SMB shares, read without stopping the screen
+- `L` lists the volumes mounted with their free space, and the places you keep, to go to
 - A preview and a viewer: text highlighted, binary as hex, images in the terminal
 - Search as you type, with romaji finding Japanese names through migemo
 - Zip files opened as read-only directories, and extracted

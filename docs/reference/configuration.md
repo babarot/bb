@@ -187,6 +187,13 @@ The keys of each action, by the action's name: a key, a list of keys, or [] to l
 |---|---|---|
 | `stop_job` | `x` | stop |
 
+### In the list of volumes
+
+| Action | Keys | Does |
+|---|---|---|
+| `add_place` | `a` | add a place |
+| `remove_place` | `d` | remove a place |
+
 ### In a text box
 
 | Action | Keys | Does |

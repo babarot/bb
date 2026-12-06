@@ -138,6 +138,23 @@ func start(dir, cfgPath string, debug bool, stderr io.Writer) int {
 	set.SaveLayout = func(l tui.Layout) error {
 		return store.SaveLayout(layoutPath, store.Layout{Left: l.Left, Split: l.Split})
 	}
+	placesPath := store.PlacesPath()
+	places, dropped, perr := store.LoadPlaces(placesPath)
+	switch {
+	case perr != nil:
+		log.Warn("the places kept are not read; none are shown", logging.KeyErr, perr.Error())
+	case dropped > 0:
+		log.Warn("places kept that are not absolute paths, or come twice, are left out", "path", placesPath, "dropped", dropped)
+	}
+	set.Places = places
+	set.SavePlaces = func(ps []string) error {
+		if perr != nil {
+			// A file not read is not written over: what it holds may
+			// still be read once mended.
+			return fmt.Errorf("%s was not read at start: %w", placesPath, perr)
+		}
+		return store.SavePlaces(placesPath, ps)
+	}
 	set.Records, set.Run = recs, run
 	err = tui.Run(context.Background(), eng, km, log, set)
 	if err != nil {
@@ -324,6 +341,7 @@ var scopeWords = map[keymap.Scope]string{
 	keymap.ScopeConflict: "when a job finds a file already there",
 	keymap.ScopeInput:    "in a text box",
 	keymap.ScopeJobs:     "in the list of jobs",
+	keymap.ScopeDrives:   "in the list of volumes",
 }
 
 // KeysManual is the [keys] part of the manual: every action at its default
