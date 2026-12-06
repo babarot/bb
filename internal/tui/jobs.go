@@ -412,8 +412,19 @@ func (c *conflictPopup) spec(m *Model) popupSpec {
 func (c *conflictPopup) hide(m *Model) { m.hidden[c.job] = c.q.Dst }
 
 // jobsPopup lists the jobs, the latest first: choose opens the question
-// of one that asks, and stop stops one.
-type jobsPopup struct{ sel, top int }
+// of one that asks, and stop stops one, pressed twice. Its foot shows
+// only the keys that do something to the job chosen.
+type jobsPopup struct {
+	sel, top int
+	// armed is the job the stop key was pressed on once, until armedUntil:
+	// pressed again by then, it stops the job.
+	armed      uint64
+	armedUntil time.Time
+}
+
+// stopAgainWithin is how soon the stop key is to be pressed again to stop
+// a job: a single press, as a key hit by mistake, stops nothing.
+const stopAgainWithin = 3 * time.Second
 
 // shownJobs are the jobs the list shows, the latest first.
 func (m *Model) shownJobs() []engine.Job {
@@ -453,24 +464,46 @@ func (p *jobsPopup) spec(m *Model) popupSpec {
 		}
 		return engine.Job{}, false
 	}
-	return popupSpec{
-		title: "jobs", wide: true, list: &popupList{items: list, sel: &p.sel, top: &p.top},
-		accept: func() tea.Cmd {
-			if j, ok := chosen(); ok && j.State == engine.JobAsking {
-				delete(m.hidden, j.ID)
-				m.closePopup()
-				m.askNext()
-			}
-			return nil
-		},
-		acceptWords: "answer",
-		keys: []popupKey{{"stop_job", "stop", func() tea.Cmd {
-			if j, ok := chosen(); ok && !j.Ended() {
-				m.eng.Stop(j.ID)
-			}
-			return nil
-		}}},
+	sp := popupSpec{title: "jobs", wide: true, list: &popupList{items: list, sel: &p.sel, top: &p.top}}
+	j, ok := chosen()
+	if !ok {
+		return sp
 	}
+	if j.State == engine.JobAsking {
+		sp.accept = func() tea.Cmd {
+			delete(m.hidden, j.ID)
+			m.closePopup()
+			m.askNext()
+			return nil
+		}
+		sp.acceptWords = "answer"
+	}
+	if !j.Ended() {
+		armed := p.armed == j.ID && m.now().Before(p.armedUntil)
+		words := "stop"
+		if armed {
+			words = "again to stop"
+		}
+		sp.keys = []popupKey{{"stop_job", words, func() tea.Cmd {
+			if armed {
+				p.armed = 0
+				m.eng.Stop(j.ID)
+				return nil
+			}
+			p.armed, p.armedUntil = j.ID, m.now().Add(stopAgainWithin)
+			return nil
+		}}}
+	}
+	return sp
+}
+
+// armedDue is when the stop key pressed once in the list of jobs stops
+// waiting for the second press, or zero.
+func (m *Model) armedDue(now time.Time) time.Time {
+	if p, ok := m.pop.(*jobsPopup); ok && p.armed != 0 && now.Before(p.armedUntil) {
+		return p.armedUntil
+	}
+	return time.Time{}
 }
 
 // jobNote is a job's state at the right of the list.

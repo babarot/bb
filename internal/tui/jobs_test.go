@@ -284,3 +284,58 @@ func TestCutMiddle(t *testing.T) {
 		}
 	}
 }
+
+// The list of jobs shows only the keys that do something to the job
+// chosen, and stops a job on a second press of the stop key, soon after
+// the first and on the same job.
+func TestJobsPopupStop(t *testing.T) {
+	m, f := loaded(t)
+	now := clock
+	m.now = func() time.Time { return now }
+	sp := func(src string) engine.JobSpec {
+		return engine.JobSpec{Kind: engine.JobCopy, Sources: []string{"/a/" + src}, Dest: "/b"}
+	}
+	jobEvent(m, engine.Job{ID: 1, Spec: sp("old"), State: engine.JobDone})
+	jobEvent(m, engine.Job{ID: 2, Spec: sp("asks"), State: engine.JobAsking, Question: &engine.Question{Src: "/a/asks", Dst: "/b/asks"}})
+	keys(m, "esc") // the question put aside
+	jobEvent(m, engine.Job{ID: 3, Spec: sp("runs"), State: engine.JobRunning, Bytes: 1, Total: 4})
+	keys(m, "J")
+	foot := func() string { return m.popupFoot(m.pop.spec(m)) }
+	// The latest first: runs, asks, old.
+	if got := foot(); strings.Contains(got, "answer") || !strings.Contains(got, "x stop") {
+		t.Errorf("on a running job: %q", got)
+	}
+	keys(m, "x")
+	if len(f.stopped) != 0 || !strings.Contains(foot(), "x again to stop") {
+		t.Fatalf("one press stopped %v, foot %q", f.stopped, foot())
+	}
+	keys(m, "x")
+	if !slices.Equal(f.stopped, []uint64{3}) {
+		t.Fatalf("two presses stopped %v", f.stopped)
+	}
+
+	// A second press too late, or on another job, is a first press again.
+	f.stopped = nil
+	keys(m, "j")
+	if got := foot(); !strings.Contains(got, "enter answer") || !strings.Contains(got, "x stop") {
+		t.Errorf("on a job that asks: %q", got)
+	}
+	keys(m, "x")
+	now = now.Add(stopAgainWithin)
+	if got := foot(); !strings.Contains(got, "x stop") || strings.Contains(got, "again") {
+		t.Errorf("after the wait: %q", got)
+	}
+	keys(m, "x", "k", "x")
+	if len(f.stopped) != 0 {
+		t.Errorf("a late press or a press on another job stopped %v", f.stopped)
+	}
+
+	keys(m, "j", "j")
+	if got := foot(); strings.Contains(got, "answer") || strings.Contains(got, "stop") {
+		t.Errorf("on an ended job: %q", got)
+	}
+	keys(m, "x", "x", "enter")
+	if len(f.stopped) != 0 || m.pop == nil {
+		t.Errorf("an ended job took keys: stopped %v", f.stopped)
+	}
+}

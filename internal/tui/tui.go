@@ -342,7 +342,8 @@ func (m *Model) event(ev engine.Event) {
 }
 
 // tick asks to be woken when the screen may change by time alone: the
-// status line, a row that stops standing out, or the pace of a job.
+// status line, a row that stops standing out, the pace of a job, or the
+// stop key waiting for its second press.
 func (m *Model) tick() tea.Cmd {
 	now := m.now()
 	due := m.line.Due(now)
@@ -352,8 +353,10 @@ func (m *Model) tick() tea.Cmd {
 			due = until
 		}
 	}
-	if until := m.paceDue(now); !until.IsZero() && (due.IsZero() || until.Before(due)) {
-		due = until
+	for _, until := range []time.Time{m.paceDue(now), m.armedDue(now)} {
+		if !until.IsZero() && (due.IsZero() || until.Before(due)) {
+			due = until
+		}
 	}
 	if due.IsZero() || (!m.due.IsZero() && !due.Before(m.due)) {
 		return nil
