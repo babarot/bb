@@ -6,7 +6,7 @@ A two-pane file manager for the terminal. Copy and move between two panes with o
 
 tfx takes after [あふｗ](https://afxw.sakura.ne.jp/) (AFXW), a two-pane file manager for Windows that does each operation with one key. Most terminal file managers are built around one pane; tfx keeps the two panes side by side, so moving files back and forth between two directories is what it does best. The name says both: Terminal File eXplorer, and a terminal AFX.
 
-tfx runs on macOS and Linux. It has no release yet, and its settings and keys may still change.
+tfx is at an early stage. It runs on macOS and Linux.
 
 ## Features
 
