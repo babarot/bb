@@ -444,19 +444,20 @@ type jobsPopup struct {
 // a job: a single press, as a key hit by mistake, stops nothing.
 const stopAgainWithin = 3 * time.Second
 
-// shownJobs are the jobs the list shows, the latest first.
+// shownJobs are the jobs the list shows, the latest first: the latest
+// maxJobsShown, and every job not ended, however old, so that it can be
+// stopped or answered there.
 func (m *Model) shownJobs() []engine.Job {
 	var js []engine.Job
 	for _, id := range slices.Backward(m.jobOrder) {
-		js = append(js, m.jobs[id])
-		if len(js) == maxJobsShown {
-			break
+		if j := m.jobs[id]; len(js) < maxJobsShown || !j.Ended() {
+			js = append(js, j)
 		}
 	}
 	return js
 }
 
-// maxJobsShown is how many jobs the list shows.
+// maxJobsShown is how many jobs the list shows besides those not ended.
 const maxJobsShown = 100
 
 func (p *jobsPopup) spec(m *Model) popupSpec {

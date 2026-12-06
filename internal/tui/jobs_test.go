@@ -466,8 +466,61 @@ func TestJobsPopupRows(t *testing.T) {
 	if js := m.shownJobs(); js[p.sel].ID != 18 {
 		t.Errorf("the click chose job %d", js[p.sel].ID)
 	}
+	// A turn of the wheel, three rows, moves by two jobs either way.
 	m.mouse(tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelDown})
+	if p.top != 2 {
+		t.Errorf("the wheel down scrolled to job %d", p.top)
+	}
+	m.mouse(tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelUp})
+	if p.top != 0 {
+		t.Errorf("the wheel up scrolled to job %d", p.top)
+	}
+}
+
+// The arrows of the scrollbar of the list of jobs move it by a job.
+func TestJobsPopupScrollbarArrows(t *testing.T) {
+	m, _ := start(t, keymap.Default(), 100, 30)
+	for i := range 20 {
+		id := uint64(i + 1)
+		jobEvent(m, engine.Job{ID: id, Spec: engine.JobSpec{Kind: engine.JobCopy, Sources: []string{fmt.Sprintf("/a/file-%02d", id)}, Dest: "/b"}, State: engine.JobDone})
+	}
+	keys(m, "J")
+	m.render()
+	p, ok := m.pop.(*jobsPopup)
+	if !ok {
+		t.Fatal("no list of jobs")
+	}
+	b := m.box
+	down := b.y + b.listAt + b.rows - 1
+	click(m, b.x+b.width-2, down)
+	click(m, b.x+b.width-2, down)
+	if p.top != 2 {
+		t.Errorf("two clicks on ↓ scrolled to job %d", p.top)
+	}
+	click(m, b.x+b.width-2, b.y+b.listAt)
 	if p.top != 1 {
-		t.Errorf("the wheel scrolled to job %d", p.top)
+		t.Errorf("a click on ↑ scrolled to job %d", p.top)
+	}
+}
+
+// A job not ended is in the list of jobs however many jobs came after it,
+// and a click on it in the job list chooses it there.
+func TestOldRunningJobIsShown(t *testing.T) {
+	m, _ := loaded(t)
+	spec := func(src string) engine.JobSpec {
+		return engine.JobSpec{Kind: engine.JobCopy, Sources: []string{"/a/" + src}, Dest: "/b"}
+	}
+	jobEvent(m, engine.Job{ID: 1, Spec: spec("long"), State: engine.JobRunning, Bytes: 1, Total: 4})
+	for i := range maxJobsShown + 5 {
+		jobEvent(m, engine.Job{ID: uint64(i + 2), Spec: spec("short"), State: engine.JobDone})
+	}
+	js := m.shownJobs()
+	if len(js) != maxJobsShown+1 || js[len(js)-1].ID != 1 {
+		t.Fatalf("%d jobs shown, the last %d", len(js), js[len(js)-1].ID)
+	}
+	x, y := find(t, m, `"long"`)
+	click(m, x, y)
+	if p, ok := m.pop.(*jobsPopup); !ok || m.shownJobs()[p.sel].ID != 1 {
+		t.Errorf("the click did not choose the running job")
 	}
 }

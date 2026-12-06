@@ -262,7 +262,13 @@ func (m *Model) popupScroller(sp popupSpec) scroller {
 		per := l.per()
 		shown := rows / per
 		return scroller{first: *l.top * per, room: rows, total: len(l.items) * per, set: func(first int) {
-			*l.top = max(0, min(first/per, len(l.items)-shown))
+			// A move down by less than an item, as the arrow's row, is
+			// a move by an item: cut, it would not move at all.
+			top := first / per
+			if first > *l.top*per && first%per != 0 {
+				top++
+			}
+			*l.top = max(0, min(top, len(l.items)-shown))
 			*l.sel = max(*l.top, min(*l.sel, *l.top+shown-1))
 		}}
 	}
