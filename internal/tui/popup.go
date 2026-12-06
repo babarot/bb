@@ -57,16 +57,24 @@ type popupKey struct {
 }
 
 // popupList is a list of items with a cursor at *sel and its first item
-// shown at *top.
+// shown at *top. Each item takes height rows, one when unset.
 type popupList struct {
 	items    []listItem
 	sel, top *int
+	height   int
 }
+
+// per is how many rows an item of the list takes.
+func (l *popupList) per() int { return max(l.height, 1) }
 
 // listItem is an item of a list: its words, and a note at the right such
 // as its key.
 type listItem struct {
 	text, note string
+	// draw, when set, draws the item in place of text and note: its rows,
+	// as many as the list's height, w cells wide, on the colors of the
+	// cursor's row when sel.
+	draw func(w int, sel bool) []line
 }
 
 // The widths of popups, narrow and wide, and the room kept around one on
@@ -123,6 +131,9 @@ func (m *Model) popupKey(msg tea.KeyPressMsg) tea.Cmd {
 	// The nav keys move the list or scroll the body; with a text box,
 	// only those that type nothing reach here.
 	page := m.popupRows(sp) - 1
+	if sp.list != nil {
+		page = m.popupRows(sp)/sp.list.per() - 1 // in items
+	}
 	for _, d := range []struct {
 		action keymap.Action
 		by     int
@@ -147,12 +158,14 @@ func (m *Model) popupMove(sp popupSpec, d int) {
 
 // popupRows is how many rows of its list or body the popup shows.
 func (m *Model) popupRows(sp popupSpec) int {
-	n := len(sp.body)
+	n, per := len(sp.body), 1
 	if sp.list != nil {
-		n = len(sp.list.items)
+		per = sp.list.per()
+		n = len(sp.list.items) * per
 	}
 	room := m.height - 2*popupMargin - 2 - m.popupHead(sp) - popupFootRows
-	return max(min(n, popupMaxRows, room), 1)
+	// Whole items only: the rows of an item are not split.
+	return max(min(n, popupMaxRows, room)/per*per, per)
 }
 
 // popupFootRows are the rows under the list or body: a blank one and the
@@ -238,17 +251,21 @@ func (m *Model) drawPopup() popupBox {
 	switch {
 	case sp.list != nil:
 		items := sp.list.items
+		per := sp.list.per()
+		shown := rows / per
 		sel, first := *sp.list.sel, *sp.list.top
-		first = max(0, min(first, len(items)-rows))
+		first = max(0, min(first, len(items)-shown))
 		first = min(first, sel)
-		if sel >= first+rows {
-			first = sel - rows + 1
+		if sel >= first+shown {
+			first = sel - shown + 1
 		}
 		*sp.list.top = first
 		for i := range rows {
 			var l line
-			n := first + i
-			if n < len(items) {
+			n := first + i/per
+			if n < len(items) && items[n].draw != nil {
+				l.addLine(items[n].draw(inner-1, n == sel)[i%per])
+			} else if n < len(items) {
 				it := items[n]
 				st, nt := m.st.popText, m.st.popNote
 				if n == sel {
@@ -262,7 +279,7 @@ func (m *Model) drawPopup() popupBox {
 				l.add(m.st.popNote, "   (nothing matches)")
 			}
 			l.pad(m.st.pop, inner-1)
-			l.addLine(m.scrollCellOn(m.st.pop, i, rows, first, len(items)))
+			l.addLine(m.scrollCellOn(m.st.pop, i, rows, first*per, len(items)*per))
 			lines = append(lines, row(l))
 		}
 	case sp.bodyTop != nil:

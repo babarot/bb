@@ -213,7 +213,7 @@ func (m *Model) wheel(x, y, d int) {
 				s.set(s.first + d)
 				// A list that cannot scroll moves its choice a row, as a
 				// pane does; a body to read has no choice to move.
-				if l := sp.list; l != nil && s.first == *l.top && len(l.items) > 0 {
+				if l := sp.list; l != nil && s.first == *l.top*l.per() && len(l.items) > 0 {
 					step := 1
 					if d < 0 {
 						step = -1
@@ -257,10 +257,13 @@ func (m *Model) wheel(x, y, d int) {
 func (m *Model) popupScroller(sp popupSpec) scroller {
 	rows := m.popupRows(sp)
 	if sp.list != nil {
+		// In rows, as the scrollbar is drawn; the list moves by items.
 		l := sp.list
-		return scroller{first: *l.top, room: rows, total: len(l.items), set: func(first int) {
-			*l.top = max(0, min(first, len(l.items)-rows))
-			*l.sel = max(*l.top, min(*l.sel, *l.top+rows-1))
+		per := l.per()
+		shown := rows / per
+		return scroller{first: *l.top * per, room: rows, total: len(l.items) * per, set: func(first int) {
+			*l.top = max(0, min(first/per, len(l.items)-shown))
+			*l.sel = max(*l.top, min(*l.sel, *l.top+shown-1))
 		}}
 	}
 	if sp.bodyTop != nil {
@@ -288,7 +291,7 @@ func (m *Model) popupClick(x, y int) tea.Cmd {
 	if sp.list == nil {
 		return nil
 	}
-	n := *sp.list.top + r
+	n := *sp.list.top + r/sp.list.per()
 	if n >= len(sp.list.items) {
 		return nil
 	}

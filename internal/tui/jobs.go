@@ -474,7 +474,7 @@ func (p *jobsPopup) spec(m *Model) popupSpec {
 		if m.stopping[j.ID] {
 			note = "stopping…"
 		}
-		list = append(list, listItem{text: text, note: note})
+		list = append(list, listItem{text: text, note: note, draw: m.jobItem(j)})
 	}
 	if len(list) == 0 {
 		return popupSpec{title: "jobs", body: []string{"No job yet."}, bodyTop: &p.top}
@@ -486,7 +486,7 @@ func (p *jobsPopup) spec(m *Model) popupSpec {
 		}
 		return engine.Job{}, false
 	}
-	sp := popupSpec{title: "jobs", wide: true, list: &popupList{items: list, sel: &p.sel, top: &p.top}}
+	sp := popupSpec{title: "jobs", wide: true, list: &popupList{items: list, sel: &p.sel, top: &p.top, height: 2}}
 	j, ok := chosen()
 	if !ok {
 		return sp
@@ -517,6 +517,40 @@ func (p *jobsPopup) spec(m *Model) popupSpec {
 		}}}
 	}
 	return sp
+}
+
+// jobItem draws a job in the list of jobs, in two rows as the job list
+// does, with where it writes and, once ended, its state on the first row.
+func (m *Model) jobItem(j engine.Job) func(w int, sel bool) []line {
+	return func(w int, sel bool) []line {
+		on := func(st lipgloss.Style) lipgloss.Style { return st }
+		if sel {
+			bg := m.st.popSel.GetBackground()
+			on = func(st lipgloss.Style) lipgloss.Style { return st.Background(bg) }
+		}
+		look := jobLook{on: on}
+		if keys := m.km.Keys("choose"); len(keys) > 0 {
+			look.answer = keys[0]
+		}
+		switch j.Spec.Kind {
+		case engine.JobCopy, engine.JobMove:
+			look.dest = m.shownPath(j.Spec.Dest)
+		case engine.JobExtract:
+			look.dest = m.shownPath(filepath.Join(j.Spec.Dest, j.Spec.As))
+		}
+		if j.Ended() {
+			look.note = jobNote(j)
+		}
+		var rows []line
+		for _, l := range m.jobLines(j, w-2, look) {
+			var r line
+			r.add(on(m.st.pop), " ")
+			r.addLine(l)
+			r.add(on(m.st.pop), " ")
+			rows = append(rows, r)
+		}
+		return rows
+	}
 }
 
 // armedDue is when the stop key pressed once in the list of jobs stops
@@ -647,20 +681,20 @@ func (m *Model) drawJobList() []string {
 	}
 	width := m.jobListWidth()
 	inner := width - 4
+	key := ""
+	if keys := m.km.Keys("jobs"); len(keys) > 0 {
+		key = keys[0]
+	}
 	var jobs [][]line
 	var ids []uint64
 	for _, id := range m.jobOrder {
 		if j := m.jobs[id]; !j.Ended() {
-			jobs = append(jobs, m.jobLines(j, inner))
+			jobs = append(jobs, m.jobLines(j, inner, jobLook{answer: key}))
 			ids = append(ids, id)
 		}
 	}
 	if len(jobs) == 0 {
 		return nil
-	}
-	key := ""
-	if keys := m.km.Keys("jobs"); len(keys) > 0 {
-		key = keys[0]
 	}
 	// It leaves a line above it and one below, inside the body; when the
 	// jobs do not fit, the last line says how many more there are.
@@ -728,46 +762,97 @@ func (m *Model) jobListClick(y int) {
 	m.openPopup(p)
 }
 
-// jobLines are the two lines of a job in the job list, inner cells wide:
-// its kind and what it acts on, then a bar, how far it is, its speed and
-// the time it has left, or why it does not go on.
-func (m *Model) jobLines(j engine.Job, inner int) []line {
+// jobLook is how jobLines draws a job: on gives a style the background of
+// the row; answer is the key that answers a job that asks; dest and note,
+// in the list of jobs, are where the job writes and its state, on the
+// first line.
+type jobLook struct {
+	on         func(lipgloss.Style) lipgloss.Style
+	answer     string
+	dest, note string
+}
+
+// jobLines are the two lines of a job, inner cells wide: its kind and what
+// it acts on, then a bar, how far it is, its speed and the time it has
+// left, or why it does not go on, or how it ended.
+func (m *Model) jobLines(j engine.Job, inner int, look jobLook) []line {
+	on := look.on
+	if on == nil {
+		on = func(st lipgloss.Style) lipgloss.Style { return st }
+	}
+	done2 := func(a, b line) []line {
+		return []line{{s: a.fill(on(m.st.base), inner), w: inner}, {s: b.fill(on(m.st.base), inner), w: inner}}
+	}
 	var first line
-	first.add(m.st.label, fmt.Sprintf("%-*s ", jobKindWidth, j.Spec.Kind.String()))
-	nameW := inner - first.w
-	if n, one := jobName(j); one {
+	first.add(on(m.st.label), fmt.Sprintf("%-*s ", jobKindWidth, j.Spec.Kind.String()))
+	room := inner - first.w
+	if look.note != "" {
+		room -= ansi.StringWidth(look.note) + 1
+	}
+	n, one := jobName(j)
+	need := ansi.StringWidth(n)
+	if one {
+		need += 2
+	}
+	// The name comes first; where the job writes takes what is left, cut
+	// at its start, and is left out when too little is.
+	nameW, dest := min(need, room), ""
+	if look.dest != "" {
+		if d := " to " + look.dest; need+ansi.StringWidth(d) <= room {
+			dest = d
+		} else {
+			nameW = min(need, max(room-ansi.StringWidth(d), room*2/3))
+			if left := room - nameW - 4; left >= 8 {
+				dest = " to " + fitLeft(look.dest, left)
+			}
+		}
+	}
+	if one {
 		// A name is quoted, so that where it starts and ends shows, spaces
 		// at its ends included; a count of items is not a name.
 		head, tail, cut := cutMiddle(n, nameW-2)
-		first.add(m.st.label, `"`)
-		first.add(m.st.jobName, head)
+		first.add(on(m.st.label), `"`)
+		first.add(on(m.st.jobName), head)
 		if cut {
-			first.add(m.st.label, "…")
-			first.add(m.st.jobName, tail)
+			first.add(on(m.st.label), "…")
+			first.add(on(m.st.jobName), tail)
 		}
-		first.add(m.st.label, `"`)
+		first.add(on(m.st.label), `"`)
 	} else {
-		first.add(m.st.jobName, fit(n, nameW))
+		first.add(on(m.st.jobName), fit(n, nameW))
+	}
+	first.add(on(m.st.label), dest)
+	if look.note != "" {
+		first.pad(on(m.st.base), inner-ansi.StringWidth(look.note))
+		st := m.st.jobStat
+		if j.State == engine.JobStopped || j.State == engine.JobUnsure || len(j.Failed) > 0 {
+			st = m.st.refusal
+		}
+		first.add(on(st), look.note)
 	}
 
 	var second line
-	second.pad(m.st.base, jobKindWidth+1)
+	second.pad(on(m.st.base), jobKindWidth+1)
 	rest := inner - second.w
 	stopping := m.stopping[j.ID]
+	if j.Ended() {
+		second.add(on(m.st.dim), fit(jobOutcome(j), rest))
+		return done2(first, second)
+	}
 	switch {
 	case stopping && j.State != engine.JobRunning:
-		second.add(m.st.refusal, fit("stopping…", rest))
-		return []line{first, second}
+		second.add(on(m.st.refusal), fit("stopping…", rest))
+		return done2(first, second)
 	case j.State == engine.JobWaiting:
-		second.add(m.st.dim, fit("waiting for another job", rest))
-		return []line{first, second}
+		second.add(on(m.st.dim), fit("waiting for another job", rest))
+		return done2(first, second)
 	case j.State == engine.JobAsking:
 		ask := "asks: a file is in the way"
-		if keys := m.km.Keys("jobs"); len(keys) > 0 {
-			ask += ", " + keys[0]
+		if look.answer != "" {
+			ask += ", " + look.answer
 		}
-		second.add(m.st.refusal, fit(ask, rest))
-		return []line{first, second}
+		second.add(on(m.st.refusal), fit(ask, rest))
+		return done2(first, second)
 	}
 	// Each part keeps its width while the job runs, so that the bar does
 	// too: the amount is written in a width its total sets, and whether it
@@ -783,30 +868,58 @@ func (m *Model) jobLines(j engine.Job, inner int) []line {
 		total := fmt.Sprint(j.ItemsTotal)
 		amount = rjust(fmt.Sprint(j.Items), len(total)) + "/" + total
 	case stopping:
-		second.add(m.st.refusal, fit("stopping…", rest))
-		return []line{first, second}
+		second.add(on(m.st.refusal), fit("stopping…", rest))
+		return done2(first, second)
 	default:
-		second.add(m.st.dim, "…") // not yet counted
-		return []line{first, second}
+		second.add(on(m.st.dim), "…") // not yet counted
+		return done2(first, second)
 	}
 	done = min(done, 1)
 	pct := fmt.Sprintf("%3d%%", int(done*100))
 	// A job asked to stop says so in the place of its pace, in the same
 	// width, until it ends: on a network volume that can take a while.
-	pace, paceSt, barSt := m.paceText(j), m.st.jobStat, m.st.jobBar
+	pace, paceSt, barSt := m.paceText(j), on(m.st.jobStat), on(m.st.jobBar)
 	if stopping {
-		pace, paceSt, barSt = fit("stopping…", ansi.StringWidth(pace)), m.st.refusal, m.st.label
+		pace, paceSt, barSt = fit("stopping…", ansi.StringWidth(pace)), on(m.st.refusal), on(m.st.label)
 	}
 	stats := pct + " " + amount + "  "
 	if rest-1-ansi.StringWidth(stats+pace) < jobBarMinWidth {
 		stats = pct + "  " // the amount gives way to the bar
 	}
 	barW := max(rest-1-ansi.StringWidth(stats+pace), 0)
-	m.addBar(&second, done, barW, barSt)
-	second.add(m.st.base, " ")
-	second.add(m.st.jobStat, stats)
+	m.addBar(&second, done, barW, barSt, on(m.st.track))
+	second.add(on(m.st.base), " ")
+	second.add(on(m.st.jobStat), stats)
 	second.add(paceSt, pace)
-	return []line{first, second}
+	return done2(first, second)
+}
+
+// jobOutcome is how a job ended, in a few words, under its name in the
+// list of jobs.
+func jobOutcome(j engine.Job) string {
+	switch j.State {
+	case engine.JobStopped:
+		if j.ItemsTotal > 1 {
+			return fmt.Sprintf("stopped after %d of %d items", j.Items, j.ItemsTotal)
+		}
+		return "stopped"
+	case engine.JobUnsure:
+		return "not known whether a step took effect; see the log"
+	}
+	if len(j.Failed) > 0 {
+		return jobError(j.Failed[0])
+	}
+	verb := map[engine.JobKind]string{
+		engine.JobCopy: "copied", engine.JobMove: "moved", engine.JobDelete: "deleted",
+		engine.JobMkdir: "made", engine.JobTrash: "sent to the trash", engine.JobExtract: "extracted",
+	}[j.Spec.Kind]
+	switch {
+	case j.Total > 0:
+		return sizeText(float64(j.Total)) + " " + verb
+	case j.ItemsTotal > 1:
+		return fmt.Sprintf("%d items %s", j.ItemsTotal, verb)
+	}
+	return verb
 }
 
 // jobBarMinWidth is the least width of a bar before the amount done is
@@ -814,15 +927,15 @@ func (m *Model) jobLines(j engine.Job, inner int) []line {
 const jobBarMinWidth = 6
 
 // addBar adds a bar w cells wide, filled to done (0 to 1) in half cells,
-// its filled part in st.
-func (m *Model) addBar(l *line, done float64, w int, st lipgloss.Style) {
+// its filled part in st and the rest in track.
+func (m *Model) addBar(l *line, done float64, w int, st, track lipgloss.Style) {
 	halves := int(done*float64(w*2) + 0.5)
 	full, half := halves/2, halves%2
 	l.add(st, strings.Repeat("━", full))
 	if half == 1 {
 		l.add(st, "╸")
 	}
-	l.add(m.st.track, strings.Repeat("━", w-full-half))
+	l.add(track, strings.Repeat("━", w-full-half))
 }
 
 // jobName is what a job acts on, as jobItems says it, and whether it is

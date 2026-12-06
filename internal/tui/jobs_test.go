@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -429,5 +430,44 @@ func TestJobStoppedSaysHowFar(t *testing.T) {
 	jobEvent(m, engine.Job{ID: 1, Spec: spec, State: engine.JobStopped, ItemsTotal: 1})
 	if s := screen(m); !strings.Contains(s, "copy stopped ") || strings.Contains(s, "after") {
 		t.Errorf("one item:\n%s", s)
+	}
+}
+
+// The list of jobs draws each job in two rows; the keys, the wheel and a
+// click move it by jobs, and never show half of one.
+func TestJobsPopupRows(t *testing.T) {
+	m, _ := start(t, keymap.Default(), 100, 30)
+	for i := range 20 {
+		id := uint64(i + 1)
+		jobEvent(m, engine.Job{ID: id, Spec: engine.JobSpec{Kind: engine.JobCopy, Sources: []string{fmt.Sprintf("/a/file-%02d", id)}, Dest: "/b"}, State: engine.JobDone})
+	}
+	keys(m, "J")
+	sp := m.pop.spec(m)
+	rows := m.popupRows(sp)
+	if rows%2 != 0 || rows > popupMaxRows {
+		t.Fatalf("%d rows", rows)
+	}
+	s := screen(m)
+	if strings.Count(s, `"file-`) != rows/2 || strings.Count(s, "│         copied") != rows/2 {
+		t.Errorf("%d rows show:\n%s", rows, s)
+	}
+	keys(m, "G")
+	if s := screen(m); !strings.Contains(s, `"file-01"`) || strings.Contains(s, `"file-20"`) {
+		t.Errorf("the last job is not shown at the bottom:\n%s", s)
+	}
+	keys(m, "g")
+	// A click on the second row of the third job chooses it.
+	x, y := find(t, m, `"file-18"`)
+	click(m, x, y+1)
+	p, ok := m.pop.(*jobsPopup)
+	if !ok {
+		t.Fatal("the list of jobs closed")
+	}
+	if js := m.shownJobs(); js[p.sel].ID != 18 {
+		t.Errorf("the click chose job %d", js[p.sel].ID)
+	}
+	m.mouse(tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelDown})
+	if p.top != 1 {
+		t.Errorf("the wheel scrolled to job %d", p.top)
 	}
 }
